@@ -276,7 +276,7 @@ bash skills/modern-go/scripts/modern_index.sh --section 391    # 只抽 slices �
 
 - **只用一个 `description` 字段**，中英触发词都放进去。不写 `description_zh` / `description_en`——不确定宿主读哪个字段，单字段最稳，而且省掉 2/3 的描述体积。
 - **不写来源说明**。"合并自 xxx 项目（MIT）"对触发零贡献，却占着每次会话都要加载的预算。来源统一记在本文件的来源章节。
-- **控制在 480 字节内**。描述越长，关键触发词的权重越低。当前 22 条合计约 7.1KB。
+- **控制在 480 字节内**。描述越长，关键触发词的权重越低。当前 22 条合计约 7.4KB（`go-gate` 479、`dev` 478、`writing` 477 字节，三条贴近上限）。
 
 新增技能或改描述后跑一次校验：
 
@@ -399,7 +399,7 @@ skills/<name>/
 
 本仓库的 `dev` 与 `go-gate` 最初在 [smallnest/goal-workflow](https://github.com/smallnest/goal-workflow) 的框架上改造而来，现独立维护：
 
-- 上游的 `review-it` 依赖宿主内置 `/review`、`codex review`。这两个命令只有 Codex 有，WorkBuddy / ZCode / Qoder / Trae CN 都没有，四家行为会因此不一致 → 本仓库改为 `dev` 阶段 5 的自包含子代理审阅，五个客户端走同一条路径，判定契约（blocking 逐条验真、发现须带运行证据）不依赖任何宿主的内置命令
+- 上游的 `review-it` 依赖宿主内置 `/review`、`codex review`。这两个命令只有 Codex 有，WorkBuddy / ZCode / Qoder / Trae CN 都没有，五家行为会因此不一致 → 本仓库改为 `dev` 阶段 5 的自包含子代理审阅，五个客户端走同一条路径，判定契约（blocking 逐条验真、发现须带运行证据）不依赖任何宿主的内置命令
 - 上游的判定分散在提示词里 → 本仓库抽成 `loop` 脚本，停止条件有确定性输出
 - 上游 23 个技能同时启用会让上下文在第一步就吃紧 → 本仓库只收录 Go 后端链路真正用得上的九个，其余留在上游
 - `modern-go` 原样搬入会一次吃掉 15k tokens → 本仓库配了 `modern_index.sh` 做版本切片，按需加载单节

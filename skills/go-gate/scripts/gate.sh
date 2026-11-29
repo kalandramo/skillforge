@@ -11,10 +11,17 @@
 # 用法：
 #   gate.sh [--root DIR] [--json] [--race] [--bench[=PATTERN]]
 #           [--base REV] [--allow-mod-changes] [--skip a,b,c]
-#           [--arch-config FILE] [--require-arch]
+#           [--arch-config FILE] [--require-arch] [--native-arch PATH]
+#           [--metric-line] [--metric-name NAME]
 #
-# 环境变量：BENCH_RUNS、BENCH_PKG、ARCH_CONFIG（默认 .arch.json）、ARCH_VERIFY（默认 1）
+# 环境变量：BENCH_RUNS、BENCH_PKG、ARCH_CONFIG（默认 .arch.json）、ARCH_VERIFY（默认 1）、
+#           METRIC_NAME（默认 ns_per_op）
 # --require-arch：缺契约直接判失败（dev 循环默认带；无契约就不该声称架构没问题）
+# --native-arch：声明项目用原生判定（如 internal/archgate），arch 段跳过并注明原因；
+#               判定本身由调用方直接跑那个测试/脚本，不在本门禁内重复实现
+# --metric-line：在汇总后打印 "METRIC <名字>=<值>" 供 loop metric 抽取（无 bench则不打印）
+# --metric-name：指标名。调用方应与 loop.conf 的 METRIC_NAME 保持一致，避免账本记的
+#               名字和实际测的指标不是一回事
 #
 # 退出码：0 = 全部门禁通过（或跳过）；1 = 有门禁失败；2 = 环境不可用
 
@@ -28,6 +35,9 @@ BENCH_PATTERN="."
 BASE_REV=""
 ALLOW_MOD=0
 REQUIRE_ARCH=0
+NATIVE_ARCH=""
+METRIC_LINE=0
+METRIC_NAME="${METRIC_NAME:-ns_per_op}"
 SKIP=""
 ARCH_CONFIG="${ARCH_CONFIG:-.arch.json}"
 BENCH_RUNS="${BENCH_RUNS:-3}"
@@ -45,6 +55,11 @@ while [ $# -gt 0 ]; do
     --skip)   SKIP="$2"; shift 2 ;;
     --arch-config) ARCH_CONFIG="$2"; shift 2 ;;
     --require-arch) REQUIRE_ARCH=1; shift ;;
+    --native-arch) NATIVE_ARCH="$2"; shift 2 ;;
+    --native-arch=*) NATIVE_ARCH="${1#--native-arch=}"; shift ;;
+    --metric-line) METRIC_LINE=1; shift ;;
+    --metric-name) METRIC_NAME="$2"; shift 2 ;;
+    --metric-name=*) METRIC_NAME="${1#--metric-name=}"; shift ;;
     -h|--help) awk 'NR>1 { if ($0 == "") exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;
   esac
@@ -168,6 +183,16 @@ esac
 if skipped arch; then
   echo "  [SKIP] arch"; record arch skip 0 0
   echo "  [SKIP] arch_verify"; record arch_verify skip 0 0
+elif [ -n "$NATIVE_ARCH" ]; then
+  # 原生判定优先：一旦声明，绝不读 .arch.json。否则仓库里遗留的旧契约会
+  # 在两套规则并存时悄悄顶替原生判定，而且输出还是绿的——正是要防的假判据。
+  [ "$REQUIRE_ARCH" -eq 1 ] && echo "  [warn] --require-arch 与 --native-arch 同时给出；原生判定优先"
+  if [ -f "$ARCH_CONFIG_ABS" ]; then
+    echo "  [warn] 仓库仍有 ${ARCH_CONFIG}，但已声明原生判定；本次不读它。"
+    echo "         两套分层规则并存必然漂移，请核实后移走或删除旧契约。"
+  fi
+  echo "  [SKIP] arch (原生契约 $NATIVE_ARCH 由调用方直接判定，不另造 .arch.json)"
+  record arch skip 0 0; record arch_verify skip 0 0
 elif [ ! -f "$ARCH_CONFIG_ABS" ]; then
   if [ "$REQUIRE_ARCH" -eq 1 ]; then
     echo "  [FAIL] arch (缺少 ${ARCH_CONFIG}，且已声明 --require-arch：本项目必须先落契约)"
@@ -308,7 +333,7 @@ if [ "$JSON" -eq 1 ]; then
   j="{"
   j="$j\"root\":\"$(printf '%s' "$ROOT" | sed 's/\\/\\\\/g')\","
   j="$j\"ok\":$([ "$FAILED" -eq 0 ] && echo true || echo false),"
-  j="$j\"metric\":{\"name\":\"ns_per_op\",\"value\":\"$METRIC_VALUE\"},"
+  j="$j\"metric\":{\"name\":\"$(printf '%s' "$METRIC_NAME" | sed 's/\\/\\\\/g; s/"/\\"/g')\",\"value\":\"$METRIC_VALUE\"},"
   j="$j\"stages\":["
   idx=1; first=1
   for n in $names; do
@@ -320,6 +345,12 @@ if [ "$JSON" -eq 1 ]; then
   done
   j="$j],\"log_dir\":\"$(printf '%s' "$OUT_DIR" | sed 's/\\/\\\\/g')\"}"
   echo "$j"
+fi
+
+# 供 loop metric 抽取：只在显式要求时打印，不污染默认输出。
+# 名字为空说明本项目不度量，此时宁可不打印，也不要产出一行无从归属的 METRIC。
+if [ "$METRIC_LINE" -eq 1 ] && [ -n "$METRIC_VALUE" ] && [ -n "$METRIC_NAME" ]; then
+  echo "METRIC $METRIC_NAME=$METRIC_VALUE"
 fi
 
 [ "$FAILED" -eq 0 ] && exit 0 || exit 1

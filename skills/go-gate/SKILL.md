@@ -172,6 +172,13 @@ bash scripts/gate.sh --base origin/develop
 # 自定义架构契约文件位置（默认仓库根 .arch.json）
 bash scripts/gate.sh --arch-config docs/arch/rules.json
 
+# 项目自带原生判定：声明由它判，arch 段跳过并写明原因；判定本身由调用方跑那个测试/脚本
+bash scripts/gate.sh --native-arch internal/archgate
+
+# 给 loop 抽取指标：汇总后打印 METRIC <名字>=<值>，名字须与 loop.conf 的 METRIC_NAME 一致
+bash scripts/gate.sh --bench --json --metric-line --metric-name=ns_per_op \
+  | bash ../loop/scripts/loop.sh metric --name=ns_per_op
+
 # 契约覆盖度：本次改动的包是否在规则里（不进门禁，是开工前的体检）
 python3 scripts/check-arch.py --blind-spots --governed @config --changed-only
 
@@ -179,13 +186,23 @@ python3 scripts/check-arch.py --blind-spots --governed @config --changed-only
 python3 scripts/check-arch.py --intra --within telemetry,controlplane,host
 ```
 
-参数：`--root DIR`、`--json`、`--race`、`--bench[=PATTERN]`、`--base REV`、`--allow-mod-changes`、`--skip a,b,c`、`--arch-config FILE`、`--require-arch`。
+参数：`--root DIR`、`--json`、`--race`、`--bench[=PATTERN]`、`--base REV`、`--allow-mod-changes`、`--skip a,b,c`、`--arch-config FILE`、`--require-arch`、`--native-arch PATH`、`--metric-line`、`--metric-name NAME`。
 
 `check-arch.py` 除了分层判定本身，还有四类"写契约 / 查契约"的模式：`--init`（生成初稿）、`--evidence`（摊事实供人/模型写契约）、`--verify`（契约自检）、`--blind-spots --governed SPEC`（覆盖度）、`--intra --within SPEC`（层内方向）——后两者配 `--exclude SPEC` 排除生成目录。**它们都不进 `gate.sh` 的常规链路**：日常提交要过的是"代码守不守契约"，而这几项回答的是"契约本身够不够用"。唯一例外是 `arch_verify`——它挡的是假契约，属于门禁本身。
 
 `--require-arch` 把"缺 `.arch.json`"从 skip 变成 fail（退出码 1）。默认不加，是为了让未接契约的老项目仍能跑门禁；`dev` 循环会带上它，因为那一侧已经规定"无契约就当场生成"——没有契约还报绿，等于把没做的判定说成做过了。
 
-环境变量：`BENCH_RUNS`（默认 3）、`BENCH_PKG`（默认 `./...`）、`ARCH_CONFIG`（默认 `.arch.json`）、`ARCH_VERIFY`（默认 1，设 0 关掉契约自检）。
+`--native-arch PATH` 是另一种合法形态：项目已有 `internal/archgate` / `depguard` / `scripts/check-arch*` 之类的权威判定时，`arch` 段跳过并打印"原生契约 … 由调用方直接判定"，不生成第二份 `.arch.json`。它与 `--require-arch` **互斥**（同时给出时原生判定优先并告警）。判定本身不由本脚本重做——调用方必须直接跑那个测试/脚本，否则就是把"跳过了"说成"判过了"。
+
+**原生声明优先于 `.arch.json` 文件**：只要传了 `--native-arch`，本脚本一律不读契约，即使仓库里还留着一份。残留时打印 warn 说明本次不读它——这是有意设计，不是忽略参数：两套规则并存时若拿旧契约的绿给原生判定背书，就是最隐蔽的真空绿。看到 warn 后核实那份契约是否还有用，移走或删除，别留给下一轮误用。
+
+`--metric-line` 在汇总后额外打印 `METRIC <名字>=<中位数>`，供 `loop metric` 抽取；默认不打印，避免污染现有输出。它不改变门禁结果，也不产生性能结论——`bench` 没跑、解析失败或名字为空时什么都不打印。
+
+`--metric-name NAME`（默认 `ns_per_op`，也可用环境变量 `METRIC_NAME`）决定 METRIC 行和 JSON 里 `metric.name` 的名字。调用方必须把它设成 `loop.conf` 的 `METRIC_NAME`：两边各写一份时，门禁打 `ns_per_op`、账本却记 `ms_per_op`，报告就会把一个指标的名字安在另一个指标的数据上。名字为空表示本项目不度量，METRIC 行不打印。
+
+**名字可改，单位不可改**：bench 的数值固定来自 `go test` 的 `ns/op`（纳秒/操作），本门禁不做任何单位换算。若为了迁就目标单位把 `METRIC_NAME` 改成 `ms_per_op`，数值仍是纳秒，账本会把 `123.45` 当成毫秒记下，差 100 万倍，且所有"名字一致性"检查都通过——这是最隐蔽的一类假判据。要换单位就在调用方换算后自行打印 METRIC 行，不要让本门禁改名字充数；`METRIC_NAME` 应当如实反映值的单位。
+
+环境变量：`BENCH_RUNS`（默认 3）、`BENCH_PKG`（默认 `./...`）、`ARCH_CONFIG`（默认 `.arch.json`）、`ARCH_VERIFY`（默认 1，设 0 关掉契约自检）、`METRIC_NAME`（默认 `ns_per_op`）。
 
 ## JSON 契约
 
@@ -222,7 +239,7 @@ python3 scripts/check-arch.py --intra --within telemetry,controlplane,host
 | 仓库有存量 lint 欠账 | 保持默认 `--new-from-rev`；不要改成全量 |
 | 未安装 golangci-lint | 自动 skip；需 lint 时先 `go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest` |
 | 仓库无 `scripts/check-build-tags.py` 或无 python | buildtags/buildtags_compile 自动 skip（其他项目不受影响）；有构建标签的仓库应提供该脚本 |
-| 仓库无 `.arch.json` | arch 自动 skip 并打印 `--init` / `--evidence` 提示；接入了 dev 循环的仓库应加 `--require-arch`，让"没契约"直接失败。首次落契约先看项目形态选路径，别手写一份把现状全放行的空契约 |
+| 仓库无 `.arch.json` | 先判断有没有原生判定：有 → `--native-arch <path>`，arch 段写明"由调用方判定"，不要再造一份契约；没有 → arch 自动 skip 并打印 `--init` / `--evidence` 提示，接入 dev 循环的仓库应加 `--require-arch` 让"没契约"直接失败。首次落契约先看项目形态选路径，别手写一份把现状全放行的空契约 |
 | `arch_verify` 失败 | 契约本身写错了（前缀不匹配任何包 / 包多命中）。改契约，不改代码。这类错不会让 `arch` 变红，只会让它永久静默通过 |
 | `--blind-spots` 报大批盲区 | 正常——多数契约只覆盖主链路几层。按组看：本次改到的组必须处置，没改到的只记总数。**不要为了消掉告警给无关组补规则**，那会把契约变成一份谁都不敢改的清单 |
 | 盲区看起来「本来就该自由」 | 那是裁决，不是默认。写进 `AGENTS.md` 或契约出处再按 `decided` 登记；只在对话里说一句等于没裁决，下一轮还会重新发现 |

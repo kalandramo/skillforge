@@ -22,7 +22,8 @@
 #       [--hyp= --next= --rollback=]   写一行账本（写入前过审计）
 #   keep <iter> <metric> <note> [goal]
 #       [--hyp= --next= --rollback=]   git 提交本轮改动并记账（先过审计）
-#   revert                     回到上一个 keep 状态（账本保留）
+#   revert                     回到上一个 keep 状态（.dev / .arch.json / tasks/ 保留；
+#                              额外路径写 .dev/revert-keep，一行一个相对路径）
 #   next                       输出 CONTINUE <n> 或 STOP:<reason>（含震荡检测）
 #   audit                      校验整个账本的不变量（无需候选行）
 #   drift [--set]              基准漂移检测；--set 在有意变更后重新锁定指纹
@@ -104,6 +105,14 @@ asi_encode() {
   [ -n "$n" ] && parts="${parts:+$parts|}next=$n"
   [ -n "$r" ] && parts="${parts:+$parts|}rollback=$r"
   printf '%s' "$parts"
+}
+
+# 账本是否已经建立基线。注意 baseline=NA 是合法基线（无 benchmark 的项目），
+# 所以这里只问"有没有 baseline 行"，不问它是不是数值。
+has_baseline() {
+  local f; f="$(results_file)"
+  [ -f "$f" ] || return 1
+  awk -F'\t' 'NR > 1 && $2 == "baseline" { found=1; exit } END { exit found ? 0 : 1 }' "$f"
 }
 
 best_metric() {
@@ -389,7 +398,10 @@ MEASURE_FILES=""
 # --- 账本审计 ---
 AUDIT_BYPASS=0                # 1=关闭写入前审计（不推荐；等于放弃"记录即证据"）
 EOF
-  printf 'results.tsv\nREPORT.md\ngate/\ntasks/\nrun.json\nmeasure.cksum\n' > "$dir/.gitignore"
+  # .dev/ 是本机过程状态：账本、报告、门禁日志、快照、配置都随轮次变化。
+  # 整目录忽略，避免 keep 里的 `git add -A` 把 smell.md / intra-before.txt 这类中间产物
+  # 误提交成团队约定。要共享判据，写进 AGENTS.md 或 run.json 的镜像字段。
+  printf '# 由 loop.sh init 生成：.dev/ 全部为本机过程产物，不入库（含本文件自身）\n*\n' > "$dir/.gitignore"
   info "已生成: $cfg"
 }
 
@@ -430,17 +442,30 @@ cmd_decide() {
 
   drift_warn
 
-  local best; best=$(best_metric)
-  if [ -z "$best" ]; then echo "BASELINE"; return 0; fi
+  # "账本没有 baseline"和"baseline 没有数值"是两件不同的事：
+  # 前者是流程没初始化，后者是无 benchmark 项目的正常状态。
+  # 旧实现拿 best_metric 是否为空判前者，baseline=NA 时永远输出 BASELINE；
+  # 而调用方拿到 BASELINE 会回补 baseline，补的还是 NA —— 循环解不开。
+  if ! has_baseline; then echo "BASELINE"; return 0; fi
 
-  # 无度量：性能结论不成立，只能由门禁决定去留
+  # 无度量：性能结论不成立，去留完全交给门禁。baseline=NA 时也走这里。
   if [ "$metric" = "NA" ] || [ "$metric" = "SKIP" ]; then
     echo "KEEP"; return 0
   fi
 
-  # 达标即停止条件，优先于 epsilon
-  if [ -n "$METRIC_TARGET" ] && [ "$METRIC_DIRECTION" = "lower" ] \
-     && awk -v m="$metric" -v t="$METRIC_TARGET" 'BEGIN{exit (m<=t)?0:1}'; then
+  local best; best=$(best_metric)
+  if [ -z "$best" ]; then
+    # 有 NA 基线但本轮给了数值：没有可比对象，不能算"改善"也不能算"退化"，
+    # 不能据此 REVERT。交给门禁判定，不在这里凭绝对值猜性能结论。
+    echo "KEEP"; return 0
+  fi
+
+  # 达标即停止条件，优先于 epsilon；两个方向都要支持
+  if [ -n "$METRIC_TARGET" ] \
+     && awk -v m="$metric" -v t="$METRIC_TARGET" -v dir="$METRIC_DIRECTION" 'BEGIN{
+       if (dir == "higher") exit (m+0 >= t+0) ? 0 : 1
+       exit (m+0 <= t+0) ? 0 : 1
+     }'; then
     echo "KEEP"; return 0
   fi
 
@@ -566,11 +591,26 @@ cmd_keep() {
 }
 
 cmd_revert() {
-  # -e .dev 保护账本自身：回滚代码但保留记录，否则审计链断裂
+  # 回滚代码，但保留三类"过程资产"：
+  #   .dev/       账本自身，删了审计链断裂
+  #   .arch.json  阶段 0a 生成的全局契约；首轮 keep 之前尚未入库，clean 会把它当垃圾删掉
+  #   tasks/      阶段 1 的设计文档 / 阶段 2 的切片，同样在首轮 keep 之前是未跟踪文件
+  # 已跟踪文件仍随 reset --hard 回到 HEAD——本轮对契约/文档的修改属于本轮改动，回退出去是对的；
+  # 未跟踪的新文件保留，否则下一轮会带着"契约明明生成过却不见了"的状态从零开始。
+  local -a keep_args=(-qfd -e .dev -e .arch.json -e tasks)
+  local extra="$STATE_DIR/revert-keep"
+  if [ -f "$extra" ]; then
+    local p
+    while IFS= read -r p || [ -n "$p" ]; do
+      p=$(printf '%s' "$p" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+      case "$p" in ''|\#*) continue ;; *..*) die "revert-keep 路径不能含 '..': $p" ;; esac
+      keep_args+=(-e "$p")
+    done < "$extra"
+  fi
   ( cd "$PROJECT_ROOT" \
     && git reset -q --hard HEAD \
-    && git clean -qfd -e .dev ) || die "revert 失败"
-  info "已回滚到上一个 keep 状态（工作树干净，.dev 保留）"
+    && git clean "${keep_args[@]}" ) || die "revert 失败"
+  info "已回滚到上一个 keep 状态（.dev / .arch.json / tasks/ 保留）"
 }
 
 cmd_next() {
@@ -580,10 +620,12 @@ cmd_next() {
 
   local best; best=$(best_metric)
 
-  # 1) 达标即停
+  # 1) 达标即停；两个方向都要支持（higher 此前永远不触发）
   if [ -n "$METRIC_TARGET" ] && [ -n "$best" ]; then
-    if [ "$METRIC_DIRECTION" = "lower" ] \
-       && awk -v b="$best" -v t="$METRIC_TARGET" 'BEGIN{exit (b<=t)?0:1}'; then
+    if awk -v b="$best" -v t="$METRIC_TARGET" -v dir="$METRIC_DIRECTION" 'BEGIN{
+         if (dir == "higher") exit (b+0 >= t+0) ? 0 : 1
+         exit (b+0 <= t+0) ? 0 : 1
+       }'; then
       echo "STOP:target"; return 0
     fi
   fi

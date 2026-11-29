@@ -1,7 +1,7 @@
 ---
 name: dev
 display_name: "开发闭环（Dev）"
-description: "统一开发入口：一条需求进来，自动走完判据、按需设计、切片、实现、门禁、独立子代理审阅与判定收尾，内层循环迭代到验收标准满足；用户声明只要设计文档或设计加切片时，按 stop_after 在阶段边界停止。开工前落定项目全局契约：先查项目自带架构判定（internal/archgate / depguard / scripts/check-arch*），有则沿用、不另造 .arch.json；没有则按目录形态用 check-arch.py --init 或 --evidence 当场生成并过 --verify，不询问「要不要落」。**契约存在不等于管得住本次改动**：还要用 --blind-spots 算覆盖度（本次要改的包是否在规则的 source 集合里），并用 --intra 看层内方向（哪个包与同一组包既在上又在下），盲区必须处置（补规则或登记裁决出处）才允许开工。Go 项目门禁按需带 --require-arch，缺契约即失败。实现与审阅都受契约约束，收尾对账含全局契约与盲区处置。设计阶段为每个功能产出一份合并文档（tasks/<id>-design.md），内含产品需求、设计取舍、实现契约三部分，开头有中英文术语表，英文专有名词首次出现必带中文译文。当用户说「dev」「一条龙做完」「端到端实现这个需求」「做个功能」「实现这个接口」「把这个性能压到 X 以内」「只做设计」「出个设计文档就停」「设计加切片先别实现」「写设计文档」「生成 spec」「跑完同步设计文档」「文档和代码对一下」「优化性能并同步原设计文档」「更新之前的功能文档」时使用。收尾阶段强制核对设计文档与实现的一致性，可通过 `doc_path` 指定回写上一次的功能文档，并扫描证据源沉淀踩坑经验（写入须经用户确认）。不适用于只审不改（用 interrogate）、多方案竞技（用 arena）、多切片并行（用 swarm）。"
+description: "统一开发入口：判据→设计→切片→实现→门禁→独立审阅→loop 判定；开工前校验全局架构契约（原生判定或 .arch.json），按 stop_after 在设计/切片边界停。触发：dev、一条龙做完、端到端实现、做个功能、实现接口、优化性能、只做设计、出设计文档就停、设计加切片、写设计文档、生成 spec、同步/更新功能文档。不用于只审不改、多方案竞技、并行切片。"
 user-invocable: true
 ---
 
@@ -38,7 +38,7 @@ dev（本技能，内层循环）
 
 三者职责严格分离，任何一种都不能替代另一种：`go-gate` 回答"这版对不对"，`loop` 回答"这版要不要留、还继续吗"，`dev` 回答"接下来做什么"。判据与验证分离后，加一门语言只需照着同一份契约再写一个门禁脚本（`ts-gate` 就是这么来的），判定逻辑不动。
 
-上游 goal-workflow 的 `review-it` 依赖宿主内置的 `/review` 类命令。WorkBuddy / ZCode / Qoder 都没有；Codex 有（`/review` 与 `codex review`），但它只按优先级列问题，没有本仓库的判定契约（blocking 逐条验真、发现必须带运行证据、越界一律 blocking），四家宿主行为会因此不一致，所以本仓库仍不收录它。本技能因此内置"自包含审阅"（阶段 5）：派独立子代理读 diff，不依赖任何外部命令，四个宿主走同一条路径。
+上游 goal-workflow 的 `review-it` 依赖宿主内置的 `/review` 类命令。WorkBuddy / ZCode / Qoder / Trae CN 都没有；Codex 有（`/review` 与 `codex review`），但它只按优先级列问题，没有本仓库的判定契约（blocking 逐条验真、发现必须带运行证据、越界一律 blocking），五家宿主行为会因此不一致，所以本仓库仍不收录它。本技能因此内置"自包含审阅"（阶段 5）：派独立子代理读 diff，不依赖任何外部命令，五个宿主走同一条路径。
 
 ### 指导原则（参考 `principles` 技能）
 
@@ -54,7 +54,7 @@ dev（本技能，内层循环）
 
 ## 上下文预算：能力层必须按需加载
 
-`modern-go` 1139 行、`smell` 750 行、`refactor` 716 行，合计约 35k tokens。**任何一轮循环都不允许全量加载它们**，否则第一轮就会耗尽上下文，后续轮次只能靠猜。
+`modern-go` 1164 行、`smell` 754 行、`refactor` 717 行，合计约 35k tokens。**任何一轮循环都不允许全量加载它们**，否则第一轮就会耗尽上下文，后续轮次只能靠猜。
 
 | 技能 | 何时读 | 读多少 | 怎么读 |
 |---|---|---|---|
@@ -86,8 +86,9 @@ dev（本技能，内层循环）
     "layers": 5,
     "verify": "pass",
     "blind_spots": [
-      { "group": "host", "packages": 14, "touched": ["host/channelops"], "verdict": "open",
-        "evidence": "archgate 的 forbiddenImports 无 host/* 作为 key", "disposal": "本轮补规则 / 登记待解问题" }
+      { "group": "host", "packages": 14, "touched": ["host/channelops"], "verdict": "decided",
+        "evidence": "archgate 的 forbiddenImports 无 host/* 作为 key",
+        "disposal": "依 docs/设计契约.md §5.8：host/* 之间允许互相 import，本轮不改契约" }
     ],
     "intra_conflicts": [
       { "pkg": "controlplane", "group": "host", "snapshot": ".dev/intra-before.txt" }
@@ -98,11 +99,11 @@ dev（本技能，内层循环）
     "direction": "lower",
     "baseline": null,
     "best": null,
-    "target": null,
+    "target": 500,
     "epsilon_pct": 1.0
   },
   "criteria": [
-    { "id": "C1", "text": "命中率 ≥ 80%", "verify": "go test -run TestHitRate", "done": false },
+    { "id": "C1", "text": "基准中位数 ≤ 500 ns/op（与 metric.target 同向）", "verify": "go test -run='^$' -bench='^BenchmarkX$' -benchmem", "done": false },
     { "id": "C2", "text": "现有测试全绿", "verify": "go test ./...", "done": false },
     { "id": "C3", "text": "不新增跨层依赖（遵守 .arch.json）", "verify": "bash <skills_root>/go-gate/scripts/gate.sh --skip build,vet,test,race,lint,bench", "done": false }
   ],
@@ -164,7 +165,7 @@ dev（本技能，内层循环）
   ```
 
   输出按顶层分组聚合、带退出码（有盲区 = 1），main 包自动排除（装配根不可被 import，没有"它能否依赖谁"的问题）。
-- **盲区必须处置，不许只记录。** 只有"本次会改到"的组才算相关（写进 `blind_spots[].touched`）；无关的组只记总数，否则每轮都刷同一屏于是被忽略。相关盲区每条二选一：① 在契约里补规则——这是改架构裁决，**必须用户确认**；② 登记 `verdict=decided` + 文档出处（例："§5.8：host/* 之间允许互相 import"），或写进"待解问题"且用户明确说本轮不动。`disposal` 为空的盲区**不许进入阶段 1**。
+- **盲区必须处置，不许只记录。** 只有"本次会改到"的组才算相关（写进 `blind_spots[].touched`）；无关的组只记总数，否则每轮都刷同一屏于是被忽略。相关盲区每条二选一：① 在契约里补规则——这是改架构裁决，**必须用户确认**；② 登记 `verdict=decided` + 文档出处（例："§5.8：host/* 之间允许互相 import"），或写进"待解问题"且用户明确说本轮不动。`disposal` 为空的盲区**不许进入阶段 1**。`disposal` 还必须是**已经做出的具体处置**——写明裁决出处，或写明补了哪条规则（含用户确认），或写明"用户明确本轮不动，已登记待解问题"；"本轮补规则 / 登记待解问题"这类二选一占位符能骗过非空检查，但等于没裁决，不许通过闸门。
 - **层内方向单独看，因为它不受"只向下"约束。** 本次涉及的组若本身是整层（如 L6 同时装着 `telemetry` / `controlplane` / `host/*` / 装配根），跑一次：
 
   ```bash
@@ -182,7 +183,7 @@ dev（本技能，内层循环）
 ```
 需求：<一句话>
 验收：C1 <...> → <verify>；C2 ...
-门禁：go-gate | ts-gate（race=<是/否>, bench=<pattern 或 关闭>, arch=<.arch.json 的层数 或 无契约>）
+门禁：go-gate | ts-gate（race=<是/否>, bench=<pattern 或 关闭>, arch=<原生判定路径 | .arch.json 的层数 | 未判定分层（原因）>）
 循环：N=5 轮，指标 <name> 方向 <lower/higher> 基线 <值或"未度量">
 停止点：<走满全流程 | 设计后停（产出一份合并文档 tasks/<id>-design.md） | 切片后停（产出 .dev/tasks/<id>.md）>
 对账文档：<doc_path 或"本次阶段 1 产出"或"无（不回写已有文档）">
@@ -279,9 +280,9 @@ dev（本技能，内层循环）
 | 复杂度判据 | 写法 |
 |---|---|
 | **简版**：单文件改动、无新 API、无新数据表 | 架构一句话 + API 要点 + 数据模型要点，几段即可，不展开全部小节 |
-| **全量版**：多角色 / 跨系统集成 / 新数据表 / 多 Agent 并行实现 | 展开下列十节，给到字段级精度 |
+| **全量版**：多角色 / 跨系统集成 / 新数据表 / 多 Agent 并行实现 | 展开下列十一节，给到字段级精度 |
 
-全量版十节：**摘要、架构、数据模型、API 设计、业务逻辑、错误处理、安全、性能、测试策略、实施计划、开放问题与风险**。其中：
+全量版十一节：**摘要、架构、数据模型、API 设计、业务逻辑、错误处理、安全、性能、测试策略、实施计划、开放问题与风险**。其中：
 
 - 数据模型给出建表 SQL 与实体定义；
 - API 设计列出每个端点的方法、路径、鉴权、请求响应结构、错误码；
@@ -331,13 +332,26 @@ dev（本技能，内层循环）
 
 ## 阶段 2：切片（可跳过）
 
-**跳过条件**：整个需求能在一个上下文窗口内完成，且验收标准 ≤ 5 条。
+**跳过条件**：整个需求能在一个上下文窗口内完成，且验收标准 ≤ 5 条。**此跳过条件不适用于 `stop_after == "slicing"`**：用户点名要切片产物，即使需求小也必须落一份单片文档，否则"切片后停"没有交付物。
 
 否则自行做纵向切片（tracer bullet）：每片落地即可演示，而不是"先建表、再写 API、再做界面"。产出写入 `.dev/tasks/<id>.md`，每片带 `verify` 命令。`rounds_max` 分配给各片时，单片至少 1 轮。
 
-**停止检查**：切片产物落盘后，若 `stop_after == "slicing"`，将 `run.json.phase` 置为 `"stopped"`，写入 `stopped_at: "slicing"` 与 `stop_reason: "stop_after=slicing"`，**直接进入阶段 7**（走"提前停止"分支），不进阶段 3-6。若阶段 1 因跳过条件未产出设计文档，而用户指定的是 `slicing`，那也照常停在此处，报告中如实列出阶段 1 被跳过的原因。
+**停止检查**：切片产物落盘后（跳过条件命中时，落一份单片文档并注明"本需求仅一片"），若 `stop_after == "slicing"`，将 `run.json.phase` 置为 `"stopped"`，写入 `stopped_at: "slicing"` 与 `stop_reason: "stop_after=slicing"`，**直接进入阶段 7**（走"提前停止"分支），不进阶段 3-6。停止检查在阶段 2 边界**无条件执行**，不受跳过条件影响——否则"说了停还往下跑"。若阶段 1 因跳过条件未产出设计文档，而用户指定的是 `slicing`，那也照常停在此处，报告中如实列出阶段 1 被跳过的原因。
 
 ## 阶段 3-6：内层循环
+
+**首次进入循环前先初始化账本（只做一次；`loop.conf` 与 baseline 已存在则跳过）：**
+
+```bash
+LOOP=<skills_root>/loop/scripts/loop.sh
+bash "$LOOP" init <repo>          # 生成 .dev/loop.conf；已有则跳过，不覆盖手改的判据
+# 按阶段 0 的 metric 改 loop.conf：METRIC_NAME / METRIC_DIRECTION /
+# METRIC_EPSILON_PCT / METRIC_TARGET / MAX_ITERATIONS / MEASURE_CMD / MEASURE_FILES。
+# 真实判定只认 loop.conf；run.json 的 metric 字段只是镜像。
+bash "$LOOP" baseline "${BASELINE:-NA}"   # 数值或 NA；无 benchmark 的项目写 NA，全程不得谈性能提升
+```
+
+未 init 直接 `decide` 会报 `未找到配置 .../.dev/loop.conf`；账本里没有 baseline 行时输出 `BASELINE` 而**不是** `KEEP`/`REVERT`——那不是判决，是账本还没建立，回上面补 baseline 后重跑，不得当成"通过"。**`baseline NA` 是合法基线**：无 benchmark 的项目照常写 NA，`decide NA` 会返回 `KEEP`（去留由门禁决定，不得谈性能提升），不会再要求你补一个数值。
 
 对 `round = 1..rounds_max` 重复。**每轮只允许一个可判定的目标**，写在 `run.json` 的 `history[round].goal`。
 
@@ -390,25 +404,29 @@ bash <skills_root>/modern-go/scripts/modern_index.sh --section <起始行>
 | ZCode | `~/.zcode/skills` |
 | Qoder | `~/.qoder/skills` 或 `~/.qoder-cn/skills` |
 | Codex | `~/.agents/skills` |
-| 项目级 | 仓库根的 `.workbuddy/skills`、`.zcode/skills`、`.qoder/skills`、`.agents/skills` |
+| Trae CN | `~/.trae-cn/skills` |
+| 项目级 | 仓库根的 `.workbuddy/skills`、`.zcode/skills`、`.qoder/skills`、`.agents/skills`、`.trae/skills` |
 
 拿不准时读本文件自身的绝对路径，它的上一级目录就是 `<skills_root>`。
 
 | 项目类型 | 命令 |
 |---|---|
-| Go（有 `go.mod`） | `bash <skills_root>/go-gate/scripts/gate.sh --root <repo> --json [--require-arch] [--race] [--bench='^BenchmarkX$']`（项目无原生架构判定时加 `--require-arch`） |
+| Go（有 `go.mod`） | `bash <skills_root>/go-gate/scripts/gate.sh --root <repo> --json [--require-arch \| --native-arch <path>] [--metric-line] [--race] [--bench='^BenchmarkX$']`（无原生判定加 `--require-arch`；有原生判定改加 `--native-arch`，两个不要同时给） |
 | TS/JS（有 `package.json`） | `bash <skills_root>/ts-gate/scripts/ts_gate.sh --root <repo> --json [--build]` |
 | 两者都有（monorepo） | 各跑一次；改动所在那侧必须全绿，另一侧若被波及也要跑 |
 | 都没有 | 跳过门禁，并在报告里写明"本项目无可用门禁"——**不得**用模型自评代替 |
 
-- `--require-arch` 让"没有契约"变成门禁失败，而不是一句可忽略的 skip——它不是额外要求，只是把 0a 的产出用退出码兜住。项目已有原生架构判定（`origin=native`）时不要带这个参数，改为在 criteria 里直接跑那个原生脚本/测试；带上去只会因为"没有 `.arch.json`"报一个与事实相反的红灯。
-- 原生判定与 `go-gate` 的 `arch` 段**不要同时启用**：两套分层规则并存必然漂移（见 `go-gate` 反模式）。有 `internal/archgate` 之类就只跑它。
+- `--require-arch` 让"没有契约"变成门禁失败，而不是一句可忽略的 skip——它不是额外要求，只是把 0a 的产出用退出码兜住。项目已有原生架构判定（`origin=native`）时**不要带这个参数**，改带 `--native-arch internal/archgate`（或对应路径），并在 criteria 里直接跑那个原生脚本/测试；带错只会因为"没有 `.arch.json`"报一个与事实相反的红灯。
+- `--native-arch` 只声明"分层由谁判"，让 `arch` 段输出明确的 skip 原因；判定本身仍由调用方跑原生测试/脚本完成，不在门禁内重复实现。原生判定与 `go-gate` 的 `arch` 段**不要同时启用**：两套分层规则并存必然漂移（见 `go-gate` 反模式）。声明原生判定后门禁**一律不读 `.arch.json`**；仓库里若还有历史遗留的契约，会打印 warn 并说明本次不读它——核实后移走或删除，不要留着等下一轮误用。
 - `ok=false` → 读 `log_dir/<stage>.log` 尾部，回到 3b 修复。**不得通过修改或删除测试、加 `@ts-expect-error` / `eslint-disable` 来变绿。**
 - `arch` 阶段失败（跨层依赖 / 未分层新包）→ 回 3b 把依赖方向修对；**不得**用 `--skip arch`、放宽 `allow`、往 `ignore` 加路径来变绿——那是删判据不是改代码。确需新的依赖方向时，改 `.arch.json` 并在报告"未解决"里写明理由与影响面，交用户确认。
 - `arch_verify` 失败（前缀匹配不到包 / 包多命中 / strict 路径写错）→ 错在契约不在代码：改 `.arch.json` 本身，并在报告里写明"原契约有 N 处失效规则，已修"。这类错不会让 `arch` 变红，若放着不管，之后每一轮的分层判定都是假的。
-- `arch` 阶段 skip 且原因是"仓库无 `.arch.json`" → **这是 0a 漏做，不是通过**：回阶段 0a 按形态生成并过 `--verify`（只允许回跳 1 次），再重跑门禁。只有 0a 已登记"不落契约"的例外时才允许带着 skip 继续，且报告必须写"未判定分层（原因）"。
+- `arch` 阶段 skip 分三种，别一律当失败也别一律放过：
+  - 原因含"原生契约 … 由调用方直接判定" → **正常**，前提是 `run.json.arch_contract.origin=native` 且 criteria 里那条原生命令本轮真跑了。若 `origin` 不是 `native`，说明 0a 没登记原生判定，回 0a 补登记（不是生成 `.arch.json`）。
+  - 原因是"仓库无 `.arch.json`，无架构契约可判" → **这是 0a 漏做，不是通过**：回阶段 0a 先查原生判定、再按形态生成并过 `--verify`（只允许回跳 1 次），再重跑门禁。
+  - 0a 已登记"不落契约"的例外（用户要求不动 / 非 Go）→ 允许带着 skip 继续，报告必须写"未判定分层（原因）"。
 - `arch` 阶段 skip 原因是缺 python3 → 环境问题，报告"未判定分层（缺 python3）"，不得声称"架构没问题"。
-- 连续 3 轮门禁失败 → 停止循环，报告"方向假设错误"，不要继续换参数重试。
+- 门禁失败 → 当场记 `gatefail`（见阶段 6），回 3b 修；**是否停止只看 `loop next` 的 `STOP:gate_failures`**，不在这里自行数轮数。连续失败意味着方向假设错误，换参数重试无效。
 - 阶段 0 声明要做性能优化时：Go 项目 `--bench` 是强制的；TS 项目的 `--bench` **不产出 metric**，此时本轮不得标记为 `perf`，只能标 `feature` 或 `refactor`。
 
 ### 5. 审阅（独立子代理）
@@ -433,7 +451,10 @@ bash <skills_root>/modern-go/scripts/modern_index.sh --section <起始行>
 - `blocking` 修完必须重跑门禁（阶段 4），修改后不重跑等于没修。
 - **`arch_drift` 非空即按 blocking 处理，不适用"结构问题延后"。** 越界依赖今天能跑，但每多一条，下次改动要读的包就多一圈，最终整个模块都动不了。修法只有两种：把依赖倒过来，或按 go-gate 的规则改契约并拿用户确认——两者都不做，就是违规保留。
 - **契约缺失时 `arch_drift` 必须是空数组**，并在报告里记"无契约可对"。禁止让子代理"按常识判断分层"：那产出的是模型的偏好，不是项目的约定，据此提的修改建议会与项目实际分层直接冲突。
-- `arch_drift` 与 `arch` 门禁结论冲突时（门禁过、子代理报越界，或反之）**以门禁为准**，并把该条记为"契约未覆盖的方向"，属于契约本身的缺口，进"未解决"让用户补规则。
+- `arch_drift` 与 `arch` 门禁结论冲突时，**先逐条验真，不能拿"门禁绿"把越界丢掉**：
+  - 门禁过、子代理报越界且坐标可验证（真实 import 越出 `allow` / `forbiddenImports`）→ 证据成立，按 blocking 修：倒转依赖，或改契约并经用户确认。门禁绿只说明契约没覆盖这条边，不给越界背书；同时把"契约未覆盖的方向"记进"未解决"。
+  - 门禁红、子代理没报越界 → 门禁优先（机械判定高于印象），按阶段 4 修到绿。
+  - 子代理报的越界坐标验不出（推测、只在字符串/注释里出现包名）→ 驳回该条并记录理由，不据此改代码。
 - **`intra_layer` 只对本轮落在 `blind_spots` 里的包生效。** 已经 `decided`（有裁决出处）的同层横向依赖不报——那是已知且有据的取舍，重复报它会让子代理把"合法协作"当缺陷。非空时不按 blocking 处理，而是**拿用户确认**：新增的同层横向依赖是补规则、还是改成端口注入。判它是否"新增"用 `.dev/intra-before.txt` 比对，不凭印象。
 
 **区分 blocking 的两种性质**，处置方式完全不同：
@@ -458,22 +479,36 @@ grep -n '^### ' <skills_root>/refactor/SKILL.md    # 定位手法章节（Compos
 
 ### 6. 判定与结算
 
-**判定必须由 `loop` 技能给出，不由本会话自行裁定。** 编排层只提供输入：指标值与本轮目标。
+**判定必须由 `loop` 技能给出，不由本会话自行裁定。** 编排层只提供输入：指标值与本轮目标。指标来源唯一是门禁输出，不从日志里人工挑数字：
 
 ```bash
 LOOP=<skills_root>/loop/scripts/loop.sh
-V=$(bash $LOOP decide "$METRIC" --goal="$GOAL")   # KEEP | REVERT | INVALID | BASELINE
+# 指标名的唯一来源是 .dev/loop.conf：门禁的 METRIC 行和 loop metric 的 --name
+# 必须用同一个名字，否则账本记的名字与实际测的指标会悄悄分叉。
+MN=$(sed -n 's/^[[:space:]]*METRIC_NAME[[:space:]]*=[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}.*/\1/p' .dev/loop.conf | head -1)
+# Go：--metric-line 让门禁在汇总后打印 METRIC <名字>=<值>；无 bench 或名字为空时不打印
+GATE_OUT=$(bash <skills_root>/go-gate/scripts/gate.sh --root <repo> --json --metric-line \
+  --metric-name="$MN" [--bench='^BenchmarkX$'] | tee /dev/stderr)
+METRIC=$(printf '%s\n' "$GATE_OUT" | bash "$LOOP" metric --name="$MN" 2>/dev/null || echo NA)
+V=$(bash "$LOOP" decide "$METRIC" --goal="$GOAL")   # KEEP | REVERT | INVALID | BASELINE
 ```
+
+门禁结论从 `GATE_OUT` 里的 `"ok":true|false` 读——上面管道的最后一段是 `tee`，它的退出码不是门禁的，不能拿来判定。`false` 走上表的 fail 行。
+
+`METRIC=NA` 表示本轮无度量（没跑 bench / 非 Go 项目 / `METRIC_NAME` 为空），此时不得出现"性能提升"结论。`loop metric` 报错要分两种，别一律兜成 NA：报错里写"可用指标: 无"说明本轮确实没有度量，按 NA 继续；报错里列出**别的指标名**（例如要 `ms_per_op`、实际有 `ns_per_op`）说明名字配置漂移了，按 `INVALID` 停止，不许改个名字重试——那会把一个指标的数据安到另一个指标名下。只有门禁与审阅都通过时才调用 `decide`。
 
 | 门禁 | 审阅 blocking | loop decide 输出 | 动作 |
 |---|---|---|---|
-| fail | 任意 | 不调用 | 记 `gatefail`，回 3b（不判定） |
-| pass | >0 | 不调用 | 未完成，回 3b |
-| pass | 0 | `KEEP` | `loop keep <round> <metric> "<假设>" <goal> --hyp="<假设>" --next="<下一步>"` |
-| pass | 0 | `REVERT` | `loop revert`，并 `loop record <round> revert <metric> PASS <goal> "<假设>" --hyp="<假设>" --rollback="<为何放弃>"` |
+| fail | 任意 | 不调用 | `bash "$LOOP" record <round> gatefail NA FAIL <goal> "<门禁失败原因>" --hyp="<假设>" --rollback="<为何放弃>"`，回 3b（不判定） |
+| pass | >0 | 不调用 | 未完成，回 3b；不记账本，不算一轮判决 |
+| pass | 0 | `KEEP` | `bash "$LOOP" keep <round> <metric> "<假设>" <goal> --hyp="<假设>" --next="<下一步>"` |
+| pass | 0 | `REVERT` | `bash "$LOOP" revert`，并 `bash "$LOOP" record <round> revert <metric> PASS <goal> "<假设>" --hyp="<假设>" --rollback="<为何放弃>"` |
 | pass | 0 | `INVALID` | **停止循环**，报告"指标抽取失败"，不得重试同一命令 |
+| pass | 0 | `BASELINE` | **不是判决**：账本里还没有 baseline 行，回 6a 补 `loop baseline <值或NA>` 后重跑；不得当成 KEEP。已写 `baseline NA` 时不会再出这个结果 |
 
-commit message 由 `loop keep` 生成：`dev(round N): <假设> [<metric>=<value>]`。**revert 行必须带 `--rollback`**——代码被回滚后，弃用理由是唯一存活的记忆，下一轮选假设前先读它（`loop report` 的"弃用方向与理由"一节）。
+`gatefail` 必须**逐次记账**——`loop next` 的 `STOP:gate_failures` 读的是账本里末尾连续的 `gatefail` 行；不记账本那条停止条件永远不会触发。`revert` 行必须带 `--rollback`——代码被回滚后，弃用理由是唯一存活的记忆，下一轮选假设前先读它（`loop report` 的"弃用方向与理由"一节）。commit message 由 `loop keep` 生成：`dev(round N): <假设> [<metric>=<value>]`。
+
+`loop revert` 只回滚**代码**：`.dev/`（账本）、仓库根的 `.arch.json`、仓库根的 `tasks/` 都保留——它们是阶段 0a/1/2 的产物，首轮 keep 之前尚未入库，普通 `git clean` 会把它们当垃圾删掉。需要额外保留的路径写进 `.dev/revert-keep`（一行一个相对路径）。
 
 每次结算后同步写 `run.json` 的 `rounds_done`、`history`、`metric.best`、`updated_at`——它记录**流程走到了哪**，指标账本以 `.dev/results.tsv` 为准，两者不得互相覆盖。
 
@@ -657,7 +692,10 @@ arch_drift 与 intra_layer：<各 K 条 → 已修 / 改契约并经用户确认
 | 起始门禁就失败 | 先修复到全绿再进入 round 1，作为 `round 0` 记录，不占 `rounds_max` |
 | `arch` 门禁报警（跨层依赖 / 未分层新包） | 回 3b 修依赖方向；不得 `--skip arch`、放宽 `allow`、往 `ignore` 加路径。确需新方向 → 改 `.arch.json` 并请用户确认，列入"未解决" |
 | 项目有分层迹象但无 `.arch.json` | **先查原生判定**（`internal/archgate`、`depguard`、`scripts/check-arch*`）：有则沿用它，不再造 `.arch.json`；没有则按形态当场生成（目录即层 `--init --write`；切片/平铺 `--evidence` → 写 → `--verify`）。只有用户明确要求不动契约、或非 Go 项目时才豁免，且须在报告登记"未判定分层" |
-| 跑到阶段 4/5 才发现没有 `.arch.json` | 0a 漏做：回 0a 生成（每需求最多回跳 1 次），不在门禁里用 `--skip arch` 糊过去 |
+| 跑到阶段 4/5 才发现没有 `.arch.json` | 先看 `arch` 段 skip 原因：写"原生契约 … 由调用方直接判定"且 `origin=native`、原生命令本轮跑过 → 正常，不生成第二份契约；写"仓库无 `.arch.json`" → 0a 漏做，回 0a 生成（每需求最多回跳 1 次），不在门禁里用 `--skip arch` 糊过去 |
+| `loop decide` 未初始化 / 输出 `BASELINE` | 前者回阶段 3-6 开头跑 `loop init`；后者是账本里没有 baseline 行，跑 `loop baseline <值或NA>` 后重判。`BASELINE` 不是 KEEP，不许据此保留改动；`baseline NA` 是合法基线，不需要补数值 |
+| 门禁连续失败但 `loop next` 没给 `STOP:gate_failures` | 说明失败轮没记 `gatefail`。补记后重跑 `loop next`；不要靠模型数轮数自行停止 |
+| `loop revert` 后 `.arch.json` 或 `tasks/*-design.md` 消失 | 不是"契约本就不该存在"——是回滚用了不带保留路径的旧命令或手工 `git clean`。恢复文件后重跑门禁；`loop revert` 必须保留 `.dev/`、`.arch.json`、`tasks/` |
 | 子代理报 `arch_drift`，但项目无契约 | 该条作废，记"无契约可对"；不许凭印象补规则再据此提修改 |
 | `--blind-spots` 报本次要改的包是盲区 | **不是可忽略的提示**。二选一：补规则（改裁决，须用户确认）或登记 `decided`+文档出处。两者都不做就不许进阶段 1——否则那条 `arch` 判据对本次改动是真空绿 |
 | `--intra` 报某包与一组既在上又在下 | 先查该组内部是否已有裁决（例：§5.8 的 host/* 之间允许互相 import）。有 → 登记出处；无 → 拿用户拍板定方向，不要自行决定谁在上 |
@@ -683,6 +721,10 @@ arch_drift 与 intra_layer：<各 K 条 → 已修 / 改契约并经用户确认
 - 把"要不要落 `.arch.json`"做成选择题，或写"沿用 `.arch.json`"而文件根本不存在——前者把必做项变可选，后者伪造依据，两者结果一样：分层判定永远不生效。
 - 项目已有 `internal/archgate` 之类的原生判定，却再生造一份 `.arch.json`——两套分层规则并存必然漂移，而且新加的那份通常更宽松，等于把严格的判据悄悄替换掉了。
 - 把"契约存在"当"契约管得住这次改动"。原生 `archgate` 只给 5 个包设了 source 规则，改 `host/*` 时它一条都不管——此时绿是真空的绿。不算 `--blind-spots` 就下"分层没问题"的结论，等于用无关的判据给本次改动背书。
+- 在 `blind_spots[].disposal` 里写"补规则 / 登记待解问题"这种二选一占位符——它只骗过非空检查，下一轮还得重新裁决，等同于没裁决。
+- 因为"门禁是绿的"就把子代理报的 `arch_drift` 丢进"未解决"——契约没覆盖那条边不等于依赖合法；坐标验真后就按 blocking 修。
+- `loop revert` 用裸 `git reset --hard && git clean -fd`——会删掉首轮 keep 前尚未入库的 `.arch.json` 与 `tasks/*-design.md`，下次需求从零开始。
+- 门禁失败只在心里数轮数、不记 `gatefail`——`STOP:gate_failures` 永远不触发，停止条件退化成模型自评。
 - 把"同层内既出又入"当架构缺陷。正常分层链的中间层就是既出又入（`top→mid→leaf` 的 mid）。真正的信号是**同一个包对同一组包**双向相连——不分组就报，只会把合法协作刷成满屏假阳性，然后所有人学会忽略这条告警。
 - 为一个层内结论"口头裁决"而不落文字。没有出处的 `decided` 与没有裁决等价：下一轮重新发现同一问题，结论还会漂。
 - 用户声明 `stop_after=design` 后仍进入切片或实现——停止检查在阶段边界强制执行，不因"顺手就做了"而跳过。
@@ -716,10 +758,10 @@ arch_drift 与 intra_layer：<各 K 条 → 已修 / 改契约并经用户确认
 ```
 .dev/
 ├── run.json          流程状态（阶段、验收标准、每轮假设、stop_after/stop_reason、doc_path 对账文档路径；可 gitignore）
-├── loop.conf         判定参数（epsilon / 轮数上限 / MEASURE_CMD 漂移检测对象；应提交）
+├── loop.conf         判定参数（epsilon / 轮数上限 / MEASURE_CMD 漂移检测对象；loop init 生成，gitignore 不提交）
 ├── results.tsv       判定账本（每轮指标、判决、ASI、commit，由 loop 维护并审计）
 ├── measure.cksum     基准指纹（gitignore，由 loop baseline 锁定）
-├── hooks/after.sh    迭代钩子（可选，应提交；loop 每次记账后调用）
+├── hooks/after.sh    迭代钩子（可选，本机文件、随 .dev/ 忽略；loop 每次记账后调用）
 ├── smell.md          存量诊断报告（可选，仅阶段 0.5；后续轮次读它而非重读源码）
 ├── intra-before.txt  阶段 0a 的层内方向快照，阶段 5/7 比对新增项（不是判据，是基线）
 ├── tasks/<id>.md     切片（可选）
@@ -734,6 +776,8 @@ dev/<slug> 分支       N 个（或更少）round commit
 ```
 
 `tasks/` 是过程产物的归属地，不搬到 `docs/`、也不复制副本——`docs/` 面向最终用户与团队，是稳定发布物的位置；设计文档会随实现反复修订，放 `docs/` 会混入中间态。仓库根 `.gitignore` 只忽略 `.dev/`，所以 `tasks/` 下的文档天然被 git 跟踪，团队可见可 review。需要归档到 `docs/` 时由人决定，且是移动而非复制，避免两份副本漂移。
+
+`loop init` 会在 `.dev/.gitignore` 写入整目录忽略规则（含它自己）。`loop keep` 里的 `git add -A` 因此不会把 `smell.md`、`intra-before.txt`、门禁日志这些中间产物误提交成团队约定。`loop.conf`、`hooks/after.sh` 同样不入库——判据要共享就写进项目 `AGENTS.md` 或 `run.json` 的镜像字段；`run.json` 本身也随 `.dev/` 忽略。
 
 `AGENTS.md` 位于**目标项目根**（不是 `.dev/` 下），内容是规则化条目而非经验叙事。它是**双向的**：阶段 0a 开工前必须读（架构约定、禁止依赖、易错配置），收尾经用户确认后可写入或更新；写入前须与已有条目语义去重。写入不自动提交。它是团队共享的 Agent 指令文件，与本地不入库的 `.workbuddy/memory/` 工作日志用途不同，不要混为一谈。
 

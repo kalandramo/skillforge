@@ -25,7 +25,7 @@ user-invocable: true
 
 1. **无度量不得出性能结论。** 指标为 `NA` 时判定一律 `KEEP`（功能性改动），但报告里必须写明"性能结论不成立"。把"没测"写成"没变差"是本领域最常见的造假。
 2. **非数值指标必须报错，不得当成 0。** `decide 79.5.0` 返回 `INVALID` 且 rc=2。若静默按 0 处理，会把解析失败伪装成通过——这是最危险的一类假绿。
-3. **回滚保留账本。** `revert` 用 `git reset --hard && git clean -fd -e .dev`，代码回到上一个 keep，记录一条不丢。账本被回滚掉，审计链就断了。
+3. **回滚保留账本与过程资产。** `revert` 用 `git reset --hard` + `git clean -qfd -e .dev -e .arch.json -e tasks`：代码回到上一个 keep，账本、全局契约、设计文档都不丢。这三样在首轮 keep 之前尚未入库，普通 `git clean -fd` 会把它们当垃圾删掉，下一轮只能从零开始。额外要保留的路径写进 `.dev/revert-keep`（一行一个相对路径）。
 4. **写入账本前过审计。** keep 必须真的改善、轮次必须连续、非 keep 行不得带 commit——违反不变量的记录被拒绝写入，而不是污染账本后再靠人眼发现。审计把"手工编辑 results.tsv 修正结论"从文档禁忌变成机器强制。
 
 ## 指导原则（参考 `principles` 技能）
@@ -51,8 +51,9 @@ bash $LOOP init
 #    若配置了 MEASURE_CMD/MEASURE_FILES，此处同时锁定基准指纹（drift 检测起点）
 bash $LOOP baseline 49.01          # 或 baseline NA
 
-# 3) 每轮：先跑验证拿指标，再判定
-M=$(bash /path/to/go-gate/scripts/gate.sh --json --bench | tail -1 | <抽 metric>)
+# 3) 每轮：先跑验证拿指标，再判定。指标名须与 loop.conf 的 METRIC_NAME 一致
+M=$(bash /path/to/go-gate/scripts/gate.sh --json --bench --metric-line --metric-name=ns_per_op \
+      | bash $LOOP metric --name=ns_per_op 2>/dev/null || echo NA)
 V=$(bash $LOOP decide "$M" --goal=perf)   # KEEP | REVERT | INVALID | BASELINE
 case "$V" in
   KEEP)   bash $LOOP keep "$ROUND" "$M" "本轮假设" perf \
@@ -61,11 +62,19 @@ case "$V" in
           bash $LOOP record "$ROUND" revert "$M" PASS perf "本轮描述" \
             --hyp="扩大缓冲区能降延迟" --rollback="延迟不降反升 1%，方向错误" ;;
   INVALID) echo "指标解析失败，停止" >&2; exit 2 ;;
+  BASELINE) echo "账本未建基线，先跑 loop baseline" >&2; exit 2 ;;   # 不是判决
 esac
+
+# 门禁失败时不要调 decide，当场记账；STOP:gate_failures 读的就是这些行
+bash $LOOP record "$ROUND" gatefail NA FAIL perf "门禁红：build 失败" \
+  --hyp="..." --rollback="方向错误，放弃"
+
 
 # 4) 每轮结束问一次要不要继续
 bash $LOOP next   # CONTINUE 3 | STOP:max_rounds | STOP:doom_loop | ...
 ```
+
+示例里的 `|| echo NA` 只适用于"本轮确实没有度量"：报错写"可用指标: 无"时按 NA 继续。若报错列出**别的指标名**，说明名字配置漂移了，要按 `INVALID` 停止，不能临时改个名字重试——那会把一个指标的数据安到另一个指标名下。
 
 `--goal` 决定持平时的处置：`perf` 轮持平算没达成（回滚），`feature`/`coverage`/`robustness` 轮持平正常保留（默认）。
 
@@ -116,7 +125,7 @@ MEASURE_FILES="concat_bench_test.go"      # 基准相关源文件（内容变化
 按序检查，命中即返回，不再让模型自行判断：
 
 ```
-STOP:target         最优值已达 METRIC_TARGET
+STOP:target         最优值已达 METRIC_TARGET（lower: 值 ≤ 目标；higher: 值 ≥ 目标）
 STOP:no_improve     连续 MAX_NO_IMPROVE 轮 revert（默认 2，方向耗尽或噪声区）
 STOP:gate_failures  连续 MAX_GATE_FAILURES 轮 gatefail（默认 3，假设方向错误）
 STOP:doom_loop      窗口内同一假设原文重复（原地打转或 A→B→A 震荡），换结构性方向
@@ -150,7 +159,8 @@ M=$(bash my_measure.sh | bash $LOOP metric --name=p99)  # 或显式指定
 
 | 情况 | 输出 | 理由 |
 |---|---|---|
-| 尚无最优值 | `BASELINE` | 第一轮需先建立基线 |
+| 账本还没有 baseline 行 | `BASELINE` | 第一轮需先建立基线；`baseline NA` 是合法基线，不触发此行 |
+| 有 baseline 行但无数值最优（baseline=NA） | `KEEP` | 没有可比对象，去留交给门禁；不谈性能提升 |
 | 改善 ≥ epsilon | `KEEP` | 达到可归因门槛 |
 | 改善 < epsilon 且 `--goal=perf` | `REVERT` | 噪声不算成绩 |
 | 改善 < epsilon 且非 perf | `KEEP` | 功能性收益不应因"没变快"被丢弃 |
@@ -162,14 +172,18 @@ M=$(bash my_measure.sh | bash $LOOP metric --name=p99)  # 或显式指定
 
 ```
 .dev/
-├── loop.conf        判定参数（应提交，团队共享）
+├── .gitignore       init 生成：整目录忽略（含自身）
+├── loop.conf        判定参数（本机生成，gitignore；要共享判据写 AGENTS.md）
 ├── results.tsv      每轮记录（gitignore）
 ├── measure.cksum    基准指纹（gitignore，由 baseline/drift --set 写入）
-├── hooks/after.sh   迭代钩子（应提交）
-├── learnings.md     试验日志（钩子产出，按需提交）
+├── hooks/after.sh   迭代钩子（可选，本机文件）
+├── learnings.md     试验日志（钩子产出，本机文件）
+├── revert-keep      额外保留路径（可选，一行一个相对路径）
 ├── REPORT.md        人读报告（gitignore）
 └── gate/<ts>/       门禁日志（由 gate 写入，gitignore）
 ```
+
+`init` 写入的 `.dev/.gitignore` 忽略整目录（含它自己），这样 `keep` 里的 `git add -A` 不会把 `smell.md`、`intra-before.txt`、门禁日志、甚至 `.dev/.gitignore` 本身误提交成团队约定。判据确实要共享时写进项目 `AGENTS.md`。
 
 `results.tsv` 列：`iter / verdict / metric / delta_pct / gate / goal / note / ts / asi / commit`。`iter=0` 为基线；`asi` 是 `hyp=..|next=..|rollback=..` 编码；`commit` 仅 keep 行有（短 hash）。8 列旧格式行可被审计兼容读取。
 
