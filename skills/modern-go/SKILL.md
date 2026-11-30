@@ -3,11 +3,20 @@ name: modern-go
 display_name: "现代 Go 写法（Modern Go）"
 description: "把 Go 代码改成与 go.mod 版本相称的现代写法，涵盖从 1.0 到 1.27 的 46 条规则，配索引脚本按版本切片加载。当用户说「现代化这段 Go」「更地道的写法」「modernize」「update Go code」「gofix」时使用。不适用于要改外部行为的重写（用 refactor）。"
 user-invocable: true
+knowledge_boundary: "Go 1.27"
 ---
 
 # modern-go
 
 Modernize Go source code by applying version-appropriate idioms, APIs, and language features. Works like `go fix` plus additional transformations curated from the Go team's modernize analysis passes and community best practices.
+
+## 知识边界（版本）
+
+本技能的规则清单覆盖 **Go 1.0–1.27**，是人工维护的静态知识，**不随 Go 官方发布自动更新**。
+
+- 索引脚本读 `go.mod` 得到的是**项目版本**，不是**知识版本**——两者含义不同。
+- 若项目版本高于 1.27，清单的"可用/不可用"判定只对 ≤1.27 的部分可信；新版本的特性与弃用不在覆盖范围内。此时**告警并提示人工更新本技能**，不要按旧清单假装已覆盖。
+- 更新规则清单时，同步修改 frontmatter 的 `knowledge_boundary`、description 中的版本范围与本节三处。
 
 ## 先看索引，不要通读本文（重要）
 

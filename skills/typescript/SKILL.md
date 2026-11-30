@@ -3,11 +3,20 @@ name: "typescript"
 display_name: "TypeScript 类型纪律（TypeScript）"
 description: "读或改 .ts / .tsx 时的类型纪律：判别联合、类型窄化、品牌类型、边界校验、避免可选字段袋。当用户说「TypeScript 怎么写」「加个类型」「判别联合」「类型太松」或要改 .ts / .tsx 时使用。不适用于纯视觉层面的前端问题（用 writing）。"
 user-invocable: true
+knowledge_boundary: "不追踪版本（跨版本稳定规则集；版本相关变化需查官方文档）"
 ---
 
 # TypeScript best practices
 
 Apply the **principles** skill's `type-system-discipline` entry first.
+
+## 知识边界（版本）
+
+本技能记录的是**跨版本稳定的类型纪律**（判别联合、品牌类型、边界校验等），**不按 TypeScript 版本切片，也不追踪新增/弃用的语法与配置项**。
+
+- 因此**没有版本门控**可参照；不要假设这里的规则覆盖了所用版本的全部特性。
+- 当需求涉及版本相关的语法或配置（新增编译选项、被弃用的配置项、类型定义变化），**告警并提示以项目 `tsconfig.json` 与所用 TypeScript 版本的官方类型定义为准**，不要按旧规则推断。
+- 版本可从 `package.json` 的 `typescript` 依赖读取；未声明时不做版本判定。
 
 | Rule | Summary |
 |------|---------|

@@ -388,6 +388,7 @@ bash <skills_root>/modern-go/scripts/modern_index.sh --section <起始行>
 
 规则：
 - **版本门控是硬约束。** 索引里列在"不可用"的规则一律不得使用——那会让代码在项目声明的 Go 版本上编译失败。
+- **知识边界告警（不阻断）**：语言技能的知识清单有版本边界，以各自 frontmatter 的 `knowledge_boundary` 为准——`modern-go` 覆盖 Go 1.0–1.27，`typescript` 不追踪版本变化。当 `modern_index.sh` 输出的 `project_version` 高于 1.27，或需求涉及 TS 版本相关的语法/配置变化（版本可从 `package.json` 的 `typescript` 依赖读取），在报告里标注"语言知识可能过时"并提示人工更新对应技能。**只告警，不阻断、不自行推断新版本特性。**
 - **只应用与本轮假设相关的规则。** 顺手把整个文件现代化会污染 diff，让下一轮无法归因。
 - **语义变更类规则只建议不自动应用**：`math/rand/v2`（随机流改变）、`iter.Seq`（API 形状改变）、`os.Root`（错误路径改变）。在报告里列出，由用户决定。
 - 若项目无 `go.mod`，索引脚本会返回 rc=2，此时向用户确认目标版本，不要默认按最新版改。
