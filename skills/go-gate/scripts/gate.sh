@@ -15,7 +15,9 @@
 #           [--metric-line] [--metric-name NAME]
 #
 # 环境变量：BENCH_RUNS、BENCH_PKG、ARCH_CONFIG（默认 .arch.json）、ARCH_VERIFY（默认 1）、
-#           METRIC_NAME（默认 ns_per_op）
+#           METRIC_NAME（默认 ns_per_op）、
+#           BENCH_LOCK（bench 互斥锁目录；为空则不加锁，单需求用法零影响）、
+#           BENCH_LOCK_TIMEOUT（等锁上限秒数，默认 1200）
 # --require-arch：缺契约直接判失败（dev 循环默认带；无契约就不该声称架构没问题）
 # --native-arch：声明项目用原生判定（如 internal/archgate），arch 段跳过并注明原因；
 #               判定本身由调用方直接跑那个测试/脚本，不在本门禁内重复实现
@@ -42,6 +44,8 @@ SKIP=""
 ARCH_CONFIG="${ARCH_CONFIG:-.arch.json}"
 BENCH_RUNS="${BENCH_RUNS:-3}"
 BENCH_PKG="${BENCH_PKG:-./...}"
+BENCH_LOCK="${BENCH_LOCK:-}"
+BENCH_LOCK_TIMEOUT="${BENCH_LOCK_TIMEOUT:-1200}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -117,6 +121,33 @@ run_stage() {
 }
 
 median_of() { grep -E '^-?[0-9]+\.?[0-9]*$' | sort -g | awk '{a[NR]=$1} END{ if (NR==0) exit 1; print a[int((NR+1)/2)] }'; }
+
+# ---- bench 互斥锁（仅 BENCH_LOCK 非空时启用）----
+# 多棵 worktree 同时 bench 会争 CPU，ns/op 系统性虚高，loop 据此给出的 KEEP/REVERT 是错的。
+# 用 mkdir 而非 flock：Windows Git Bash 没有 flock，而 mkdir 在单一文件系统上是原子的。
+bench_lock_acquire() {  # $1=lockdir $2=timeout_sec；占用则轮询，超时返回 1
+  local d="$1" t="$2" waited=0
+  mkdir -p "$(dirname "$d")" 2>/dev/null || true
+  while ! mkdir "$d" 2>/dev/null; do
+    # 残留锁：持有者超过 30 分钟未更新，视为进程已死
+    if [ -d "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
+      rm -f "$d/owner" 2>/dev/null || true
+      rmdir "$d" 2>/dev/null || true
+      continue
+    fi
+    [ "$waited" -ge "$t" ] && return 1
+    sleep 5; waited=$((waited + 5))
+  done
+  printf '%s %s\n' "$$" "$(date '+%Y-%m-%dT%H:%M:%S%z')" > "$d/owner" 2>/dev/null || true
+  echo "  [ .. ] bench 已取锁 $d"
+  return 0
+}
+
+bench_lock_release() {  # $1=lockdir
+  local d="$1"
+  rm -f "$d/owner" 2>/dev/null || true
+  rmdir "$d" 2>/dev/null || true
+}
 
 # 基线探测（lint 与 arch 共用）：--base 优先，其次当前分支的 upstream、origin/main、origin/master。
 # 刻意不用本地 main/master：本地分支就是当前工作，拿它当基线等于"什么都没改"，门禁会静默放过。
@@ -282,10 +313,9 @@ else
 fi
 
 # ---- 9. 性能度量（唯一能支撑"优化"结论的证据）----
-if [ "$BENCH" -eq 1 ] && ! skipped bench; then
-  log="$OUT_DIR/bench.log"; : > "$log"
-  vals=""
-  bench_ok=1
+run_bench() {
+  local log="$OUT_DIR/bench.log" vals="" bench_ok=1 i
+  : > "$log"
   for ((i=1; i<=BENCH_RUNS; i++)); do
     out=$(go test -run='^$' -bench="$BENCH_PATTERN" -benchmem -count=1 "$BENCH_PKG" 2>&1)
     rc=$?
@@ -312,6 +342,20 @@ if [ "$BENCH" -eq 1 ] && ! skipped bench; then
     fi
   else
     record bench fail 1 0; FAILED=1
+  fi
+}
+
+if [ "$BENCH" -eq 1 ] && ! skipped bench; then
+  if [ -n "$BENCH_LOCK" ]; then
+    if bench_lock_acquire "$BENCH_LOCK" "$BENCH_LOCK_TIMEOUT"; then
+      run_bench
+      bench_lock_release "$BENCH_LOCK"
+    else
+      echo "  [FAIL] bench 等锁超时（${BENCH_LOCK_TIMEOUT}s）: $BENCH_LOCK"
+      record bench fail 1 0; FAILED=1
+    fi
+  else
+    run_bench
   fi
 fi
 

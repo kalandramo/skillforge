@@ -97,6 +97,7 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 | 定设计方向 / 判断这版好不好 | 这个设计好不好 / 配色 / 帮我改稿 / 设计方向怎么定 | `writing`（§4） |
 | 照截图复刻一个界面 / 验收 | 照这个截图复刻 / 按参考图做一版 / 界面验收 | `writing`（§4） |
 | 几个方案挑一个 | 多做几版比比 / 几个方案挑一个 / 并行试几种做法 | `arena` |
+| 多个需求同时推进 | 并行推进这几个需求 / 多需求并发 / 同时开几条线 | `fleet`（见[多需求并发推进](#多需求并发推进)） |
 | 分头并行地查 | 分头查 / 并行覆盖一下 / 多切片扫一遍 | `swarm` |
 | 事后复盘沉淀 | 复盘一下 / 总结经验 / 沉淀成技能 | `reflect` |
 | 画状态图 / 形式化验证 | 画状态图 / 这个流程有哪些状态 / TLA+ | `statechart` |
@@ -160,6 +161,33 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 - 你说"你定"或否决时**默认不写入**，候选仍留在报告里供事后决定。
 - 只做设计（`stop_after=design`）或设计加切片时跳过本节——没跑实现与门禁，没有真实踩坑可提炼。
 - 需要系统性复盘或产出新技能时用 `reflect`；这里不展开多角色评审。
+
+## 多需求并发推进
+
+`dev` 一次只做一条需求，且拒绝在脏树上开始。两条独立需求要同时推进，用 `fleet` 把它们各放进一个 `git worktree`，每棵树内跑一次 `dev`。
+
+说一句「并行推进这几个需求：订单列表分页、接口限流」，`fleet` 会：
+
+1. 受理校验：仓库根、主树干净、有 `go.mod`、至少两个需求、需求之间文件不重叠。任一项不过就拒绝整批，不硬上。
+2. 建树：`.workbuddy/worktrees/<slug>/`，分支 `dev/<slug>`，默认并发 2（上限为核数一半，最多 4）。
+3. 调度：每个需求一个子代理跑 `dev`，完成一个补一个。单个失败不影响其余。
+4. 汇总：一张表给出每个需求的验收、指标、报告路径，外加合并顺序建议。**不自动 merge、不 push、不删 worktree**。
+
+三条硬约束写在技能里：
+
+- **仅后端 Go**（要求 `go.mod`）。TS/JS 未验证，会直接拒绝。
+- **仅相互独立的需求**。文件或包有交集就停下来问你，要么改串行，要么确认风险。
+- **bench 全局串行**。`gate.sh` 认 `BENCH_LOCK` 环境变量，bench 段用 `mkdir` 原子锁排队。多个 worktree 同时 bench 会让 `ns/op` 虚高，`loop` 的 KEEP/REVERT 会判错。不跑 perf 的需求不受影响，能真正并发。
+
+建树与状态查询也可以直接用脚本：
+
+```bash
+bash skills/fleet/scripts/fleet.sh init order-list rate-limit   # 建树 + 写批次
+bash skills/fleet/scripts/fleet.sh status                       # 看进度
+bash skills/fleet/scripts/fleet.sh cleanup                      # 只盘点，不删
+```
+
+单需求不要用 `fleet`，直接用 `dev`；同一需求的多个方案用 `arena`，不是 `fleet`。
 
 ## 第一次用，按这个顺序
 
@@ -230,13 +258,14 @@ Codex 给初始技能列表设了预算，技能多时会缩短各条 descriptio
 | [`typescript`](skills/typescript/SKILL.md) | 见文件 | 读 / 改 `.ts`/`.tsx` 时的类型纪律；已接入 `dev` 阶段 3 | 全量读；改编自 pstack 的 typescript-best-practices |
 | [`arena`](skills/arena/SKILL.md) | 见文件 | 就同一任务并行派 N 个候选，选基版并嫁接落败者最强部分 | 全量读；改编并合并自 pstack 的 arena |
 | [`swarm`](skills/swarm/SKILL.md) | 见文件 | 并行多切片扇出覆盖（覆盖矩阵 / 竞速 / 夹击 / 探索分区） | 全量读；改编并合并自 pstack 的 swarm |
+| [`fleet`](skills/fleet/SKILL.md) | 见文件 + scripts/ | 多需求并发编排：每个独立需求一个 worktree、并发跑 dev、bench 全局串行、汇总不自动合并；**仅后端 Go** | 全量读；自带 `fleet.sh`（init / status / set / cleanup）；本仓库新增 |
 | [`sharpen`](skills/sharpen/SKILL.md) | 见文件 | 把任务做深而非做大，再重写提示词 | 全量读；改编自 pstack 的 sharpen |
 | [`interrogate`](skills/interrogate/SKILL.md) | 见文件 | 多模型对抗审查改动 / 设计，只报告发现不自行改 | 全量读；改编自 pstack 的 interrogate |
 | [`reflect`](skills/reflect/SKILL.md) | 见文件 | 把长任务经验沉淀成新技能 / 可复用教训，多评审角色协同 | 全量读；改编自 pstack 的 reflect |
 | [`show-me-your-work`](skills/show-me-your-work/SKILL.md) | 见文件 | 长任务 / 无人值守决策留痕（TSV：what/why/evidence/result） | 全量读；改编自 pstack 的 show-me-your-work |
 | [`poteto-mode`](skills/poteto-mode/SKILL.md) | 见文件 + scripts/ | 总路由元技能：按任务类型自动选剧本并编排子代理；agent 风格与触发规范 | 全量读；改编自 pstack 的 poteto-mode，自带 TypeScript 工程（scripts/）与 24 个 playbook |
 
-前三者合计约 2600 行 / 35k tokens。**任何一轮循环都不整份加载**——读进去却只用上一条规则，等于把后续轮次的上下文预算提前烧掉。这是 `dev` 里"上下文预算"一节的来源。`jev-judgment` 是例外：它没有规则库，只有一份使用协议，且依赖外部服务（宿主未配置 jev MCP 时整体不触发）。`writing` / `explain` / `statechart` / `automate-me` / `typescript` 为沟通与写作类技能；`arena` / `swarm` / `interrogate` / `reflect` / `show-me-your-work` / `sharpen` 为并行探索与评审类技能。二者均不参与 `dev` 内层循环，按用户显式触发或 `dev` 阶段 3 的 TS 分支加载。`poteto-mode` 是元路由：按任务自动选剧本并编排上述技能，自身不干活。
+前三者合计约 2600 行 / 35k tokens。**任何一轮循环都不整份加载**——读进去却只用上一条规则，等于把后续轮次的上下文预算提前烧掉。这是 `dev` 里"上下文预算"一节的来源。`jev-judgment` 是例外：它没有规则库，只有一份使用协议，且依赖外部服务（宿主未配置 jev MCP 时整体不触发）。`writing` / `explain` / `statechart` / `automate-me` / `typescript` 为沟通与写作类技能；`arena` / `swarm` / `interrogate` / `reflect` / `show-me-your-work` / `sharpen` 为并行探索与评审类技能；`fleet` 是任务级并发编排，只调度 dev、不参与其内层循环。二者均不参与 `dev` 内层循环，按用户显式触发或 `dev` 阶段 3 的 TS 分支加载。`poteto-mode` 是元路由：按任务自动选剧本并编排上述技能，自身不干活。
 
 ### modern-go 为什么要索引脚本
 

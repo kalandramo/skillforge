@@ -2,3 +2,4 @@
 *.log
 .dev/
 __pycache__/
+.workbuddy/
