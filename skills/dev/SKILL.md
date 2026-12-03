@@ -64,6 +64,136 @@ dev（本技能，内层循环）
 
 判断标准很简单：**本轮的假设用不到某技能，就不要读它。** 读进来却没用上，等于用上下文预算买了一份没看的说明书。
 
+## 宿主执行环境：Windows 走原生 PowerShell，不找 bash
+
+本节只决定**命令由谁执行**，不改变判定契约：门禁仍回答"这版对不对"，loop 仍回答"这版要不要留"。有 bash 的宿主继续用各阶段原有的 `bash <skills_root>/.../xxx.sh`；只有 Windows 且 PATH 里没有 bash 时走本节，**整条链路原生完成，不要再去找 Git Bash / WSL**。
+
+**一次判定，不逐个探测环境。** `$IsWindows` 只有 PS 7+ 有，用 `$env:OS` 兼容 5.1：
+
+```powershell
+$win = ($env:OS -eq 'Windows_NT')
+$hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
+```
+
+- 非 Windows，或 `$win -and $hasBash` → 走常规 bash 路径（判定只有一份实现）。
+- `$win -and -not $hasBash` → 走下方 PowerShell 路径。这条路径是 bash 脚本的**等价执行载体**，不是另一套判定；下面每条规则变更都要同步回 `gate.sh` / `loop.sh`。
+
+### 安装
+
+Windows 用 `install.ps1`（能建 Junction，改动实时同步），不要用 `install.sh`。优先 PowerShell 7.x（`pwsh`）；系统自带 5.1（`powershell.exe`）能跑但已弃用，`install.ps1` 会打印提醒但不阻断：
+
+```powershell
+winget install --id Microsoft.PowerShell -e   # 可选：装 7.x
+& "<skillforge 目录>\install.ps1"
+```
+
+### 门禁（阶段 4）：Go 原生命令，与 gate.sh 同判据
+
+在仓库根执行，`<base>` 取 `origin/main` 或 `origin/master`，`<SR>` 是 `<skills_root>` 的绝对路径。每段失败即门禁 FAIL，读输出回 3b 修；不得靠删测试、改契约变绿。`$LASTEXITCODE` 由外部命令设置、`Tee-Object` 是 cmdlet 不会覆盖它，所以管道末端用 `Tee-Object` 是安全的。
+
+```powershell
+$ErrorActionPreference = 'Continue'
+$logDir = ".dev/gate/$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+
+# 1. 依赖守卫（mod_guard）：go.mod/go.sum 不得擅自变更
+git diff --quiet -- go.mod go.sum
+if ($LASTEXITCODE -ne 0) { throw 'go.mod/go.sum 变更未获批准；确属预期才放行' }
+
+# 2-3. 编译与静态检查（build / vet）
+go build ./... 2>&1 | Tee-Object -FilePath "$logDir/build.log"
+if ($LASTEXITCODE -ne 0) { throw 'build 失败' }
+go vet ./... 2>&1 | Tee-Object -FilePath "$logDir/vet.log"
+if ($LASTEXITCODE -ne 0) { throw 'vet 失败' }
+
+# 6. 单元测试（test）
+go test ./... 2>&1 | Tee-Object -FilePath "$logDir/test.log"
+if ($LASTEXITCODE -ne 0) { throw 'test 失败' }
+
+# 8. lint（未安装则跳过，并在报告里写"未判定 lint"）
+if (Get-Command golangci-lint -ErrorAction SilentlyContinue) {
+  golangci-lint run --new-from-rev=<base> ./... 2>&1 | Tee-Object -FilePath "$logDir/lint.log"
+  if ($LASTEXITCODE -ne 0) { throw 'lint 失败' }
+}
+```
+
+**架构判定（arch / arch_verify）**：Python 跨平台，直接调同一个脚本，无需 bash。原生判定项目（`origin=native`）不生成 `.arch.json`，改跑项目自带的判定测试/脚本作为证据；无 `.arch.json` 且无原生判定 = 阶段 0a 漏做，回 0a 生成并过 `--verify`；缺 python 就在报告写"未判定分层"，不得声称架构没问题。
+
+```powershell
+python <SR>/go-gate/scripts/check-arch.py --root . --config .arch.json --verify
+python <SR>/go-gate/scripts/check-arch.py --root . --config .arch.json --changed-only --base <base>
+```
+
+**性能度量（bench，perf 轮必需）**：值固定是 ns/op，与 gate.sh 同口径，改名不改单位：
+
+```powershell
+$vals = 1..3 | ForEach-Object {
+  $out = (go test -run='^$' -bench='<pattern>' -benchmem -count=1 ./... 2>&1 | Out-String)
+  $m = [regex]::Match($out, '([\d.]+)\s+ns/op')
+  if (-not $m.Success) { throw 'bench 未匹配到 ns/op' }
+  [double]$m.Groups[1].Value
+}
+$metric = ($vals | Sort-Object)[1]        # 3 次取中位数
+Write-Output "METRIC ns_per_op=$metric"
+```
+
+多需求并发时 bench 必须全局串行（见 `fleet`）：用同一个锁目录做原子创建——`New-Item -ItemType Directory -Path <lockdir> -ErrorAction Stop` 成功后才跑，`finally` 里 `Remove-Item` 释放。
+
+### 账本与判定（阶段 6）：Import-Csv 读 TSV，规则与 loop.sh 同源
+
+`.dev/loop.conf` 的配置要先读进变量（值可能带行尾注释，先切掉 `#` 之后的部分）；`.dev/results.tsv` 是制表符分隔，用 `Import-Csv -Delimiter` 读。`best` **包含 baseline 行**（与 `best_metric` 一致，不是只取 keep）：
+
+```powershell
+$cfg = @{}
+Get-Content .dev/loop.conf | ForEach-Object {
+  $line = ($_ -split '#', 2)[0]
+  if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*?)\s*$') { $cfg[$Matches[1]] = $Matches[2].Trim().Trim('"') }
+}
+$dir = $cfg['METRIC_DIRECTION']; $eps = [double]$cfg['METRIC_EPSILON_PCT']; $target = $cfg['METRIC_TARGET']
+
+$rows = Import-Csv .dev/results.tsv -Delimiter "`t"
+$hasBaseline = @($rows | Where-Object { $_.verdict -eq 'baseline' }).Count -gt 0
+# 数值判定与 loop.sh 的 is_number 同口径：^-?[0-9]+\.?[0-9]*$
+$nums = @($rows | Where-Object { ($_.verdict -eq 'baseline' -or $_.verdict -eq 'keep') -and $_.metric -match '^-?\d+\.?\d*$' } |
+          ForEach-Object { [double]$_.metric })
+$best = if ($nums.Count -gt 0) {
+  if ($dir -eq 'higher') { ($nums | Measure-Object -Maximum).Maximum } else { ($nums | Measure-Object -Minimum).Minimum }
+}
+```
+
+`decide` 的完整判定（与 `loop.sh` 的 `cmd_decide` / `is_improved` 逐分支一致，不要自行发明；`$metric` 是本轮指标字符串，`$goal` 是本轮目标）：
+
+```powershell
+$flatKeep = $cfg['KEEP_ON_FLAT'] -eq '1'
+$numMetric = $metric -match '^-?\d+\.?\d*$'
+if ($metric -ne 'NA' -and $metric -ne 'SKIP' -and -not $numMetric) {
+  $verdict = 'INVALID'                       # 停止，不重试同一条命令
+} elseif (-not $hasBaseline) {
+  $verdict = 'BASELINE'                      # 不是判决：先补 baseline <值或NA>
+} elseif ($metric -eq 'NA' -or $metric -eq 'SKIP') {
+  $verdict = 'KEEP'                          # 去留交给门禁，不得谈性能提升
+} elseif ($null -eq $best) {
+  $verdict = 'KEEP'                          # NA 基线 + 本轮数值：无可比对象
+} else {
+  $m = [double]$metric
+  $hitTarget = if ([string]::IsNullOrEmpty([string]$target)) { $false }
+               elseif ($dir -eq 'higher') { $m -ge [double]$target }
+               else { $m -le [double]$target }
+  $improved = if ($dir -eq 'higher') { $m -ge [double]$best * (1 + $eps / 100) }
+              else { $m -le [double]$best * (1 - $eps / 100) }
+  if ($hitTarget -or $improved) { $verdict = 'KEEP' }
+  elseif ($goal -eq 'perf' -and $flatKeep) { $verdict = 'REVERT' }
+  elseif ($flatKeep) { $verdict = 'KEEP' }
+  else { $verdict = 'REVERT' }
+}
+```
+
+注意两处易错点：`$null -eq $best` 必须在数值比较之前（否则 `[double]$null` 变 0）；`METRIC_TARGET` 达标优先于 epsilon，且两个方向都要判。
+
+`next` 停止条件按账本尾部连续行算：`STOP:target`（best 达标）、`STOP:gate_failures`（尾部连续 gatefail ≥ `MAX_GATE_FAILURES`=3）、`STOP:no_improve`（尾部连续 revert ≥ `MAX_NO_IMPROVE`=2）、假设重复/震荡 → `STOP:doom_loop`、轮数 ≥ `MAX_ITERATIONS`=5 → `STOP:max_rounds`。**gatefail 必须逐次记账**，否则连续失败停止条件永不触发。
+
+写账本用 `Add-Content`，字段顺序与 loop.sh 一致：`iter<TAB>verdict<TAB>metric<TAB>delta<TAB>gate<TAB>goal<TAB>note<TAB>time<TAB>hint/next/rollback<TAB>commit`（PS 5.1 的 `-Encoding utf8` 会写 BOM，首次建表头时改用无 BOM 的 `[IO.File]::WriteAllText($f, $line, [System.Text.UTF8Encoding]::new($false))`）。`keep` 先 `git add -A; git commit -m "dev(round N): <假设> [<metric>=<值>]"` 再写账本，审计拒绝时不产生 commit。`revert` 只回滚代码：`git reset --hard HEAD` 后 `git clean -qfd -e .dev -e .arch.json -e tasks`（额外保留路径读 `.dev/revert-keep`）——**不要把 `.dev/`、`.arch.json`、`tasks/` 当垃圾删掉**。
+
 ## 阶段 0：把需求变成判据
 
 在任何编辑之前完成，产出写入 `.dev/run.json` 并向用户复述一次。
@@ -421,6 +551,8 @@ bash <skills_root>/modern-go/scripts/modern_index.sh --section <起始行>
 | 两者都有（monorepo） | 各跑一次；改动所在那侧必须全绿，另一侧若被波及也要跑 |
 | 都没有 | 跳过门禁，并在报告里写明"本项目无可用门禁"——**不得**用模型自评代替 |
 
+**Windows 且 PATH 无 bash**：上表的 `bash ...gate.sh` 改成前文「宿主执行环境：Windows 走原生 PowerShell，不找 bash」里的原生命令，判据逐项对应（build/vet/test/lint + python 架构判定 + bench），不要临时去找 Git Bash / WSL。
+
 - `--require-arch` 让"没有契约"变成门禁失败，而不是一句可忽略的 skip——它不是额外要求，只是把 0a 的产出用退出码兜住。项目已有原生架构判定（`origin=native`）时**不要带这个参数**，改带 `--native-arch internal/archgate`（或对应路径），并在 criteria 里直接跑那个原生脚本/测试；带错只会因为"没有 `.arch.json`"报一个与事实相反的红灯。
 - `--native-arch` 只声明"分层由谁判"，让 `arch` 段输出明确的 skip 原因；判定本身仍由调用方跑原生测试/脚本完成，不在门禁内重复实现。原生判定与 `go-gate` 的 `arch` 段**不要同时启用**：两套分层规则并存必然漂移（见 `go-gate` 反模式）。声明原生判定后门禁**一律不读 `.arch.json`**；仓库里若还有历史遗留的契约，会打印 warn 并说明本次不读它——核实后移走或删除，不要留着等下一轮误用。
 - `ok=false` → 读 `log_dir/<stage>.log` 尾部，回到 3b 修复。**不得通过修改或删除测试、加 `@ts-expect-error` / `eslint-disable` 来变绿。**
@@ -484,7 +616,7 @@ grep -n '^### ' <skills_root>/refactor/SKILL.md    # 定位手法章节（Compos
 
 ### 6. 判定与结算
 
-**判定必须由 `loop` 技能给出，不由本会话自行裁定。** 编排层只提供输入：指标值与本轮目标。指标来源唯一是门禁输出，不从日志里人工挑数字：
+**判定必须由 `loop` 技能给出，不由本会话自行裁定。** 编排层只提供输入：指标值与本轮目标。指标来源唯一是门禁输出，不从日志里人工挑数字。**Windows 无 bash 时**：按前文「宿主执行环境」用 `Import-Csv` 读同一份 `.dev/results.tsv`、执行同一套 `decide`/`next` 规则，判定契约与下方脚本路径完全相同，不要用"模型估算"替代。
 
 ```bash
 LOOP=<skills_root>/loop/scripts/loop.sh

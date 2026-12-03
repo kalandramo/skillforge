@@ -42,6 +42,18 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# 版本提醒（非阻断）：5.1 系统自带、能跑本脚本，但已弃用且坑多——中文 GBK 解码、
+# Junction 递归删除陷阱、缺少 pwsh 的现代管道行为。7.x 是官方主线，遇到路径/编码
+# 问题时先升级再排查。中文用 [Console] 输出，避免 5.1 把警告里的中文按 GBK 写乱。
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    [Console]::Error.WriteLine('')
+    [Console]::Error.WriteLine('  [提醒] 当前是 Windows PowerShell 5.1（系统自带，能跑但已弃用）。')
+    [Console]::Error.WriteLine('         建议安装 PowerShell 7.x（winget install --id Microsoft.PowerShell -e）：')
+    [Console]::Error.WriteLine('         5.1 下中文解码、Junction 删除、管道行为都有已知坑；本脚本已规避，但其它工具未必。')
+    [Console]::Error.WriteLine('         本次安装继续，遇到诡异问题请先换 pwsh 重试。')
+    [Console]::Error.WriteLine('')
+}
+
 $Repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SrcDir = Join-Path $Repo 'skills'
 
