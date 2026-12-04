@@ -21,7 +21,7 @@ winget install --id Microsoft.PowerShell -e   # 可选：装 7.x
 
 | 阶段 | 命令 | 说明 |
 |---|---|---|
-| 阶段 4 门禁 | `pwsh -File "<SR>\dev\scripts\dev-gate.ps1" -SkillsRoot "<SR>" [-Base origin/master] [-BenchPattern '^BenchmarkX$'] [-MetricName ns_per_op] [-LockDir "<repo>\.dev\bench.lock"] [-NativeArch] [-SkipLint]` | 与 `gate.sh` 同判据；bench 3 次取中位数，输出 `METRIC <name>=<值>`；多需求并发（fleet）必须传 `-LockDir` |
+| 阶段 4 门禁 | `pwsh -File "<SR>\dev\scripts\dev-gate.ps1" -SkillsRoot "<SR>" [-Base origin/master] [-BenchPattern '^BenchmarkX$'] [-MetricName ns_per_op] [-LockDir "<repo>\.dev\bench.lock"] [-NativeArch] [-SkipLint]` | 与 `gate.sh` 同判据；bench 3 次取中位数，输出 `METRIC <name>=<值>`；多需求并发必须传 `-LockDir`，取值即 bash 路径的 `BENCH_LOCK`（fleet 会把这个变量放进子代理 prompt——同一把锁的两个入口，路径必须一致） |
 | 阶段 6 判定 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command decide -Metric <值> [-Goal perf] -Root "<repo>"` | 输出 `KEEP` / `REVERT` / `BASELINE` / `INVALID`（INVALID 时 exit=2） |
 | 阶段 6 停止 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command next -Root "<repo>"` | 输出 `CONTINUE n` 或 `STOP:<reason>` |
 | 阶段 6 记账 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command record -Iter <n> -Verdict <v> -Metric <值> [-Goal perf] [-Note '...'] [-Hyp '...'] -Root "<repo>"` | 10 列 TSV，无 BOM + LF，与 `loop.sh` 字节一致 |

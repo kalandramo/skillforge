@@ -71,7 +71,7 @@ dev（本技能，内层循环）
 
 ## 宿主执行环境：bash 优先，Windows 无 bash 走原生脚本
 
-本节只决定**命令由谁执行**，不改变判定契约：门禁仍回答"这版对不对"，loop 仍回答"这版要不要留"。有 bash 的宿主继续用各阶段原有的 `bash <skills_root>/.../xxx.sh`；只有 Windows 且 PATH 里没有 bash 时走本节，**整条链路原生完成，不要再去找 Git Bash / WSL**。
+本节只决定**命令由谁执行**，不改变判定契约：门禁仍回答"这版对不对"，loop 仍回答"这版要不要留"。有 bash 的宿主继续用各阶段原有的 `bash <skills_root>/.../xxx.sh`；只有 Windows 且 PATH 里没有 bash 时走原生脚本路径（细则见下），**整条链路原生完成，不要再去找 Git Bash / WSL**。
 
 ```powershell
 $win = ($env:OS -eq 'Windows_NT')       # $IsWindows 只有 PS 7+ 有，5.1 用 $env:OS
