@@ -378,7 +378,7 @@ git clone https://github.com/kalandramo/skillforge.git "$env:USERPROFILE\code\sk
 | Windows + Git Bash | `install.sh` | 符号链接（需开发者模式），失败则复制 | 复制模式下需重跑脚本 |
 | Windows + PowerShell | `install.ps1` | 目录联接 Junction（免管理员） | 自动生效 |
 
-**装完之后**：`dev` 的门禁/循环脚本是 bash 写的，但 Windows 上**不需要因此去找 Git Bash / WSL**。`dev/SKILL.md` 的「宿主执行环境」一节给出原生 PowerShell 等价路径——门禁用 `go build` / `go vet` / `go test` / `golangci-lint`、架构判定直接调跨平台的 `python check-arch.py`、账本用 `Import-Csv` 读，判定契约与 bash 脚本逐项相同。PATH 里有 bash 时仍走原脚本（判定只有一份实现）。
+**装完之后**：`dev` 的门禁/循环脚本是 bash 写的，但 Windows 上**不需要因此去找 Git Bash / WSL**。`dev/SKILL.md` 的「宿主执行环境」一节给出原生 PowerShell 等价路径——`dev/scripts/dev-gate.ps1` 跑门禁（架构判定直接调跨平台的 `python check-arch.py`），`dev/scripts/dev-loop.ps1` 提供 `decide` / `next` / `record` / `revert` 子命令，判定契约与 bash 脚本逐项相同。PATH 里有 bash 时仍走原脚本；规则唯一来源是 `gate.sh` / `loop.sh`，改判据先改 bash 脚本再同步 `.ps1`。
 
 两个脚本都探测**宿主主目录**（装过客户端才有）：`~/.workbuddy`（WorkBuddy 国内版）、`~/.workbuddy-ai`（WorkBuddy 国际版）、`~/.zcode`（ZCode）、`~/.qoder`（Qoder 国际版）、`~/.qoder-cn`（Qoder 中国版）、`~/.trae-cn`（Trae CN），并在其下 `skills/` 挂载，`skills/` 不存在时自动创建——装了几个客户端就挂几个。Codex 是唯一例外：探测 `~/.codex`，却挂到 `~/.agents/skills`。目标已有同名目录但**不带 `.skillforge-origin` 标记**时一律跳过，不覆盖别人的技能。
 

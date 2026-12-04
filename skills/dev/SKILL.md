@@ -66,19 +66,17 @@ dev（本技能，内层循环）
 
 判断标准很简单：**本轮的假设用不到某技能，就不要读它。** 读进来却没用上，等于用上下文预算买了一份没看的说明书。
 
-## 宿主执行环境：Windows 走原生 PowerShell，不找 bash
+## 宿主执行环境：bash 优先，Windows 无 bash 走原生脚本
 
 本节只决定**命令由谁执行**，不改变判定契约：门禁仍回答"这版对不对"，loop 仍回答"这版要不要留"。有 bash 的宿主继续用各阶段原有的 `bash <skills_root>/.../xxx.sh`；只有 Windows 且 PATH 里没有 bash 时走本节，**整条链路原生完成，不要再去找 Git Bash / WSL**。
 
-**一次判定，不逐个探测环境。** `$IsWindows` 只有 PS 7+ 有，用 `$env:OS` 兼容 5.1：
-
 ```powershell
-$win = ($env:OS -eq 'Windows_NT')
+$win = ($env:OS -eq 'Windows_NT')       # $IsWindows 只有 PS 7+ 有，5.1 用 $env:OS
 $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 ```
 
 - 非 Windows，或 `$win -and $hasBash` → 走常规 bash 路径（判定只有一份实现）。
-- `$win -and -not $hasBash` → 走下方 PowerShell 路径。这条路径是 bash 脚本的**等价执行载体**，不是另一套判定；下面每条规则变更都要同步回 `gate.sh` / `loop.sh`。
+- `$win -and -not $hasBash` → 调 `dev/scripts` 下的原生脚本。**脚本是 bash 脚本的等价执行载体，规则唯一来源是 `gate.sh` / `loop.sh`**：改判据先改 bash 脚本，再同步 `.ps1`，不要在两处各自发明规则。
 
 ### 安装
 
@@ -89,112 +87,26 @@ winget install --id Microsoft.PowerShell -e   # 可选：装 7.x
 & "<skillforge 目录>\install.ps1"
 ```
 
-### 门禁（阶段 4）：Go 原生命令，与 gate.sh 同判据
+### 原生脚本调用（仅 Windows 无 bash）
 
-在仓库根执行，`<base>` 取 `origin/main` 或 `origin/master`，`<SR>` 是 `<skills_root>` 的绝对路径。每段失败即门禁 FAIL，读输出回 3b 修；不得靠删测试、改契约变绿。`$LASTEXITCODE` 由外部命令设置、`Tee-Object` 是 cmdlet 不会覆盖它，所以管道末端用 `Tee-Object` 是安全的。
+`<SR>` = skills 根目录（挂载后的 `skills/`），`<repo>` = 目标项目根。门禁命令在 `<repo>` 执行；判定命令用 `-Root` 指向 `<repo>`。
 
-```powershell
-$ErrorActionPreference = 'Continue'
-$logDir = ".dev/gate/$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+| 阶段 | 命令 | 说明 |
+|---|---|---|
+| 阶段 4 门禁 | `pwsh -File "<SR>\dev\scripts\dev-gate.ps1" -SkillsRoot "<SR>" [-Base origin/master] [-BenchPattern '^BenchmarkX$'] [-MetricName ns_per_op] [-LockDir "<repo>\.dev\bench.lock"] [-NativeArch] [-SkipLint]` | 与 `gate.sh` 同判据；bench 3 次取中位数，输出 `METRIC <name>=<值>`；多需求并发必须传 `-LockDir` |
+| 阶段 6 判定 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command decide -Metric <值> [-Goal perf] -Root "<repo>"` | 输出 `KEEP` / `REVERT` / `BASELINE` / `INVALID`（INVALID 时 exit=2） |
+| 阶段 6 停止 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command next -Root "<repo>"` | 输出 `CONTINUE n` 或 `STOP:<reason>` |
+| 阶段 6 记账 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command record -Iter <n> -Verdict <v> -Metric <值> [-Goal perf] [-Note '...'] [-Hyp '...'] -Root "<repo>"` | 10 列 TSV，无 BOM + LF，与 `loop.sh` 字节一致 |
+| 阶段 6 回滚 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command revert -Root "<repo>"` | 只回滚代码，保留 `.dev/` / `.arch.json` / `tasks/` |
+| 阶段 6 最优值 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command best -Root "<repo>"` | 含 baseline 的历史最优；空表示无可比值 |
 
-# 1. 依赖守卫（mod_guard）：go.mod/go.sum 不得擅自变更
-git diff --quiet -- go.mod go.sum
-if ($LASTEXITCODE -ne 0) { throw 'go.mod/go.sum 变更未获批准；确属预期才放行' }
+关键约束（封装后依然成立，不得因"脚本会处理"而省略）：
 
-# 2-3. 编译与静态检查（build / vet）
-go build ./... 2>&1 | Tee-Object -FilePath "$logDir/build.log"
-if ($LASTEXITCODE -ne 0) { throw 'build 失败' }
-go vet ./... 2>&1 | Tee-Object -FilePath "$logDir/vet.log"
-if ($LASTEXITCODE -ne 0) { throw 'vet 失败' }
-
-# 6. 单元测试（test）
-go test ./... 2>&1 | Tee-Object -FilePath "$logDir/test.log"
-if ($LASTEXITCODE -ne 0) { throw 'test 失败' }
-
-# 8. lint（未安装则跳过，并在报告里写"未判定 lint"）
-if (Get-Command golangci-lint -ErrorAction SilentlyContinue) {
-  golangci-lint run --new-from-rev=<base> ./... 2>&1 | Tee-Object -FilePath "$logDir/lint.log"
-  if ($LASTEXITCODE -ne 0) { throw 'lint 失败' }
-}
-```
-
-**架构判定（arch / arch_verify）**：Python 跨平台，直接调同一个脚本，无需 bash。原生判定项目（`origin=native`）不生成 `.arch.json`，改跑项目自带的判定测试/脚本作为证据；无 `.arch.json` 且无原生判定 = 阶段 0a 漏做，回 0a 生成并过 `--verify`；缺 python 就在报告写"未判定分层"，不得声称架构没问题。
-
-```powershell
-python <SR>/go-gate/scripts/check-arch.py --root . --config .arch.json --verify
-python <SR>/go-gate/scripts/check-arch.py --root . --config .arch.json --changed-only --base <base>
-```
-
-**性能度量（bench，perf 轮必需）**：值固定是 ns/op，与 gate.sh 同口径，改名不改单位：
-
-```powershell
-$vals = 1..3 | ForEach-Object {
-  $out = (go test -run='^$' -bench='<pattern>' -benchmem -count=1 ./... 2>&1 | Out-String)
-  $m = [regex]::Match($out, '([\d.]+)\s+ns/op')
-  if (-not $m.Success) { throw 'bench 未匹配到 ns/op' }
-  [double]$m.Groups[1].Value
-}
-$metric = ($vals | Sort-Object)[1]        # 3 次取中位数
-Write-Output "METRIC ns_per_op=$metric"
-```
-
-多需求并发时 bench 必须全局串行（见 `fleet`）：用同一个锁目录做原子创建——`New-Item -ItemType Directory -Path <lockdir> -ErrorAction Stop` 成功后才跑，`finally` 里 `Remove-Item` 释放。
-
-### 账本与判定（阶段 6）：Import-Csv 读 TSV，规则与 loop.sh 同源
-
-`.dev/loop.conf` 的配置要先读进变量（值可能带行尾注释，先切掉 `#` 之后的部分）；`.dev/results.tsv` 是制表符分隔，用 `Import-Csv -Delimiter` 读。`best` **包含 baseline 行**（与 `best_metric` 一致，不是只取 keep）：
-
-```powershell
-$cfg = @{}
-Get-Content .dev/loop.conf | ForEach-Object {
-  $line = ($_ -split '#', 2)[0]
-  if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*?)\s*$') { $cfg[$Matches[1]] = $Matches[2].Trim().Trim('"') }
-}
-$dir = $cfg['METRIC_DIRECTION']; $eps = [double]$cfg['METRIC_EPSILON_PCT']; $target = $cfg['METRIC_TARGET']
-
-$rows = Import-Csv .dev/results.tsv -Delimiter "`t"
-$hasBaseline = @($rows | Where-Object { $_.verdict -eq 'baseline' }).Count -gt 0
-# 数值判定与 loop.sh 的 is_number 同口径：^-?[0-9]+\.?[0-9]*$
-$nums = @($rows | Where-Object { ($_.verdict -eq 'baseline' -or $_.verdict -eq 'keep') -and $_.metric -match '^-?\d+\.?\d*$' } |
-          ForEach-Object { [double]$_.metric })
-$best = if ($nums.Count -gt 0) {
-  if ($dir -eq 'higher') { ($nums | Measure-Object -Maximum).Maximum } else { ($nums | Measure-Object -Minimum).Minimum }
-}
-```
-
-`decide` 的完整判定（与 `loop.sh` 的 `cmd_decide` / `is_improved` 逐分支一致，不要自行发明；`$metric` 是本轮指标字符串，`$goal` 是本轮目标）：
-
-```powershell
-$flatKeep = $cfg['KEEP_ON_FLAT'] -eq '1'
-$numMetric = $metric -match '^-?\d+\.?\d*$'
-if ($metric -ne 'NA' -and $metric -ne 'SKIP' -and -not $numMetric) {
-  $verdict = 'INVALID'                       # 停止，不重试同一条命令
-} elseif (-not $hasBaseline) {
-  $verdict = 'BASELINE'                      # 不是判决：先补 baseline <值或NA>
-} elseif ($metric -eq 'NA' -or $metric -eq 'SKIP') {
-  $verdict = 'KEEP'                          # 去留交给门禁，不得谈性能提升
-} elseif ($null -eq $best) {
-  $verdict = 'KEEP'                          # NA 基线 + 本轮数值：无可比对象
-} else {
-  $m = [double]$metric
-  $hitTarget = if ([string]::IsNullOrEmpty([string]$target)) { $false }
-               elseif ($dir -eq 'higher') { $m -ge [double]$target }
-               else { $m -le [double]$target }
-  $improved = if ($dir -eq 'higher') { $m -ge [double]$best * (1 + $eps / 100) }
-              else { $m -le [double]$best * (1 - $eps / 100) }
-  if ($hitTarget -or $improved) { $verdict = 'KEEP' }
-  elseif ($goal -eq 'perf' -and $flatKeep) { $verdict = 'REVERT' }
-  elseif ($flatKeep) { $verdict = 'KEEP' }
-  else { $verdict = 'REVERT' }
-}
-```
-
-注意两处易错点：`$null -eq $best` 必须在数值比较之前（否则 `[double]$null` 变 0）；`METRIC_TARGET` 达标优先于 epsilon，且两个方向都要判。
-
-`next` 停止条件按账本尾部连续行算：`STOP:target`（best 达标）、`STOP:gate_failures`（尾部连续 gatefail ≥ `MAX_GATE_FAILURES`=3）、`STOP:no_improve`（尾部连续 revert ≥ `MAX_NO_IMPROVE`=2）、假设重复/震荡 → `STOP:doom_loop`、轮数 ≥ `MAX_ITERATIONS`=5 → `STOP:max_rounds`。**gatefail 必须逐次记账**，否则连续失败停止条件永不触发。
-
-写账本用 `Add-Content`，字段顺序与 loop.sh 一致：`iter<TAB>verdict<TAB>metric<TAB>delta<TAB>gate<TAB>goal<TAB>note<TAB>time<TAB>hint/next/rollback<TAB>commit`（PS 5.1 的 `-Encoding utf8` 会写 BOM，首次建表头时改用无 BOM 的 `[IO.File]::WriteAllText($f, $line, [System.Text.UTF8Encoding]::new($false))`）。`keep` 先 `git add -A; git commit -m "dev(round N): <假设> [<metric>=<值>]"` 再写账本，审计拒绝时不产生 commit。`revert` 只回滚代码：`git reset --hard HEAD` 后 `git clean -qfd -e .dev -e .arch.json -e tasks`（额外保留路径读 `.dev/revert-keep`）——**不要把 `.dev/`、`.arch.json`、`tasks/` 当垃圾删掉**。
+- `decide` 优先级固定：`INVALID`（指标抽取失败，停止当前方向，不重试同一命令）→ `BASELINE`（先补基线）→ `NA`/`SKIP`（去留交给门禁，不得谈性能提升）→ 无可比值 → `METRIC_TARGET` 达标（优先于 epsilon，两个方向都判）→ epsilon 改善 → 持平处置（perf 轮持平为 REVERT）。
+- `next` 检查顺序固定：target → `no_improve` → `gate_failures` → `doom_loop` → `max_rounds`。**gatefail 必须逐次记账**，否则尾部连续失败条件永不触发。
+- `KEEP` 先 commit 再记账：`git add -A; git commit -m "dev(round N): <假设> [<metric>=<值>]"`；账本审计拒绝时不产生 commit。
+- 架构判定用 Python 跨平台脚本 `check-arch.py`；原生判定项目（`origin=native`）不生成 `.arch.json`，改跑项目自带判定作为证据；缺 python 就在报告写"未判定分层"，不得声称架构没问题。
+- bench 锁用 mkdir 原子创建 + 30 分钟残留回收 + 超时判 FAIL，与 `gate.sh` 同源；不可跳过锁直接跑。
 
 ## 阶段 0：把需求变成判据
 
@@ -636,7 +548,7 @@ grep -n '^### ' <skills_root>/refactor/SKILL.md    # 定位手法章节（Compos
 
 ### 6. 判定与结算
 
-**判定必须由 `loop` 技能给出，不由本会话自行裁定。** 编排层只提供输入：指标值与本轮目标。指标来源唯一是门禁输出，不从日志里人工挑数字。**Windows 无 bash 时**：按前文「宿主执行环境」用 `Import-Csv` 读同一份 `.dev/results.tsv`、执行同一套 `decide`/`next` 规则，判定契约与下方脚本路径完全相同，不要用"模型估算"替代。
+**判定必须由 `loop` 技能给出，不由本会话自行裁定。** 编排层只提供输入：指标值与本轮目标。指标来源唯一是门禁输出，不从日志里人工挑数字。**Windows 无 bash 时**：按前文「宿主执行环境」调 `dev-loop.ps1` 的 `decide` / `next` 子命令读同一份 `.dev/results.tsv`，判定契约与下方脚本路径完全相同，不要用"模型估算"替代。
 
 ```bash
 LOOP=<skills_root>/loop/scripts/loop.sh
@@ -881,41 +793,25 @@ arch_drift 与 intra_layer：<各 K 条 → 已修 / 改契约并经用户确认
 
 - 宣称"性能优化完成"但从未运行 `--bench`。
 - 把"要不要落 `.arch.json`"做成选择题，或写"沿用 `.arch.json`"而文件根本不存在——前者把必做项变可选，后者伪造依据，两者结果一样：分层判定永远不生效。
-- 项目已有 `internal/archgate` 之类的原生判定，却再生造一份 `.arch.json`——两套分层规则并存必然漂移，而且新加的那份通常更宽松，等于把严格的判据悄悄替换掉了。
 - 把"契约存在"当"契约管得住这次改动"。原生 `archgate` 只给 5 个包设了 source 规则，改 `host/*` 时它一条都不管——此时绿是真空的绿。不算 `--blind-spots` 就下"分层没问题"的结论，等于用无关的判据给本次改动背书。
-- 在 `blind_spots[].disposal` 里写"补规则 / 登记待解问题"这种二选一占位符——它只骗过非空检查，下一轮还得重新裁决，等同于没裁决。
 - 因为"门禁是绿的"就把子代理报的 `arch_drift` 丢进"未解决"——契约没覆盖那条边不等于依赖合法；坐标验真后就按 blocking 修。
-- `loop revert` 用裸 `git reset --hard && git clean -fd`——会删掉首轮 keep 前尚未入库的 `.arch.json` 与 `tasks/*-设计.md`，下次需求从零开始。
-- 门禁失败只在心里数轮数、不记 `gatefail`——`STOP:gate_failures` 永远不触发，停止条件退化成模型自评。
 - 把"同层内既出又入"当架构缺陷。正常分层链的中间层就是既出又入（`top→mid→leaf` 的 mid）。真正的信号是**同一个包对同一组包**双向相连——不分组就报，只会把合法协作刷成满屏假阳性，然后所有人学会忽略这条告警。
-- 为一个层内结论"口头裁决"而不落文字。没有出处的 `decided` 与没有裁决等价：下一轮重新发现同一问题，结论还会漂。
-- 因为 `tasks/` 里已有英文文档，就按既有命名生成英文文件名或英文标题——既有文档只供读取契约内容，不构成命名模板；新文档强制中文文件名与中文标题。
-- 中文文件名裸拼进 shell 命令，或任何位置再出现"文件名用英文 slug"的旧表述——路径变量一律加双引号，规则以 1b 为准。
 - 用户声明 `stop_after=design` 后仍进入切片或实现——停止检查在阶段边界强制执行，不因"顺手就做了"而跳过。
 - 提前停止时套用完整收尾模板，产出空的验收表/指标表/轮次表，让人误以为执行过。
 - 把"某天遇到…"式踩坑叙事、轮次号或时间点写进 AGENTS.md——那里只能放规则化条目，否则指令文件会膨胀成日志。
-- 未经用户明确确认就写入 AGENTS.md；或用户说"你定"时擅自写入——默认不写入。
 - 把通用工具坑写进项目 AGENTS.md，或把可编码为 lint / 脚本的重复纠正只写成文字——前者应改 skill，后者应遵循 encode-lessons-in-structure。
-- 等用户提醒才做文档同步或经验沉淀——两者都是完整收尾的强制步骤，不是可选增强。
-- 经验候选表只填"无"而不列已扫描源；或文档同步章节整节省略——视为未执行收尾。
 - 文档同步时重写设计文档全文，或未经用户确认就回写方向性变更（架构、被弃方案、新增模块）。
-- 自行推断 `doc_path` 指向哪份历史文档——对账对象是方向性决策，必须由用户明确指定或选择。
-- 对账旧文档时顺手补全"与当前代码的所有差异"——只回写本次改动触及的条目，历史欠账进"未解决"。
-- 把历史报告里失效的代码坐标回填成当前行号——历史坐标绑定报告头部的 rev，改了等于改写历史；复现靠 checkout 基线。
 - 在活文档（设计稿、架构图）或契约章节里写行号——活文档留路径 + 符号，契约写包名/接口名/端点名，维护成本超过导航价值时降级为「rev + 符号」。
 - 用 `modern-web-guidance` 替代 `typescript`——前者检索平台/UI 指南，后者管 TS 类型纪律，门禁全绿不代表类型设计合格。
 - 把框架类型穿透用的局部 `as any` 例外扩大到整个对象、返回值或业务数据，或反过来因为指南建议了例外就取消其它代码的类型纪律。
-- 宿主没有 `modern-web-guidance` 时编造指南内容或阻断流程——标注未检索并继续；`typescript` 与 `ts-gate` 照常生效。
 - 一轮内同时做重构 + 修 bug + 调优，事后无法归因。
 - 指标退化仍保留改动（"虽然慢了但更清晰"）——清晰度应作为独立轮次的 `refactor` 目标。
 - 用子代理的审阅结论直接替代验证（子代理也会臆断；blocking 必须逐条验真）。
 - 把跨层依赖当"结构问题"延后——它不会自愈，只会随需求累积到改不动；架构层问题必须当轮处理。
-- 用 `--skip arch`、放宽 `allow`、往 `ignore` 加路径让分层门禁变绿——这是删判据，不是修代码。
 - 项目没有契约时让审阅子代理"按常识判断分层"——产出的是模型偏好，与项目实际约定冲突。
 - 每个需求都重新描述一遍架构，却不更新全局层表——架构会从"契约"退化成"对现状的复述"，漂移被逐次固化。
 - 循环末尾"抢救"部分被 revert 的代码，导致工作树与 `run.json` 不一致。
 - 把 `rounds_max` 设成 20 期待"跑满就好"——收敛靠判据，不靠轮数。
-- **每轮开头把 `modern-go` / `refactor` / `smell` 整份读进上下文。** 35k tokens 读进去却只用上一条规则，等于把后续轮次的预算提前烧掉。
 - **以 `refactor` 为名夹带行为变更。** 该目标的判据只有"测试全绿 + 指标不退化"，测试覆盖不到的行为改动会静默通过。
 - **在 `feature` 轮里顺手执行 `smell` 报告中的架构改造。** 那不是本轮假设的一部分，混进去就无法判断指标变化由谁造成。
 - **使用 `modern-go` 索引中标为"不可用"的规则。** 会在项目声明的 Go 版本上直接编译失败，而门禁只会说"编译错了"，不会说"用错了版本"。
