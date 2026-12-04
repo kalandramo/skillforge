@@ -65,6 +65,7 @@ dev（本技能，内层循环）
 | `smell` | 阶段 0.5（存量改造，或 `arch` 报警后局部诊断）；或阶段 7 收尾体检 | 全量，但**每需求最多 1 次** | 一次读完，产出报告后即卸载，不留在后续轮次的上下文中 |
 | 本技能 `references/arch-contract.md` | 阶段 0a，且需要认领/生成契约 | 全量一次 | 读完即卸载；硬约束在 0a 正文，两处冲突以正文为准 |
 | 本技能 `references/design-doc.md` | 阶段 1，且判定不跳过设计 | 全量一次 + 写完回读闸门 | 读完即卸载；硬约束在 1b 正文，两处冲突以正文为准 |
+| 本技能 `references/windows-native.md` | 阶段 4/6，且 `$win -and -not $hasBash` | 全量一次 | 读完即卸载；判据在阶段 4/6 正文，两处冲突以正文为准 |
 
 判断标准很简单：**本轮的假设用不到某技能，就不要读它。** 读进来却没用上，等于用上下文预算买了一份没看的说明书。本技能的 `references/` 同理——它们是本技能自己的按需能力层，不是每次都要读的正文。
 
@@ -80,35 +81,7 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 - 非 Windows，或 `$win -and $hasBash` → 走常规 bash 路径（判定只有一份实现）。
 - `$win -and -not $hasBash` → 调 `dev/scripts` 下的原生脚本。**脚本是 bash 脚本的等价执行载体，规则唯一来源是 `gate.sh` / `loop.sh`**：改判据先改 bash 脚本，再同步 `.ps1`，不要在两处各自发明规则。
 
-### 安装
-
-Windows 用 `install.ps1`（能建 Junction，改动实时同步），不要用 `install.sh`。优先 PowerShell 7.x（`pwsh`）；系统自带 5.1（`powershell.exe`）能跑但已弃用，`install.ps1` 会打印提醒但不阻断：
-
-```powershell
-winget install --id Microsoft.PowerShell -e   # 可选：装 7.x
-& "<skillforge 目录>\install.ps1"
-```
-
-### 原生脚本调用（仅 Windows 无 bash）
-
-`<SR>` = skills 根目录（挂载后的 `skills/`），`<repo>` = 目标项目根。门禁命令在 `<repo>` 执行；判定命令用 `-Root` 指向 `<repo>`。
-
-| 阶段 | 命令 | 说明 |
-|---|---|---|
-| 阶段 4 门禁 | `pwsh -File "<SR>\dev\scripts\dev-gate.ps1" -SkillsRoot "<SR>" [-Base origin/master] [-BenchPattern '^BenchmarkX$'] [-MetricName ns_per_op] [-LockDir "<repo>\.dev\bench.lock"] [-NativeArch] [-SkipLint]` | 与 `gate.sh` 同判据；bench 3 次取中位数，输出 `METRIC <name>=<值>`；多需求并发必须传 `-LockDir` |
-| 阶段 6 判定 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command decide -Metric <值> [-Goal perf] -Root "<repo>"` | 输出 `KEEP` / `REVERT` / `BASELINE` / `INVALID`（INVALID 时 exit=2） |
-| 阶段 6 停止 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command next -Root "<repo>"` | 输出 `CONTINUE n` 或 `STOP:<reason>` |
-| 阶段 6 记账 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command record -Iter <n> -Verdict <v> -Metric <值> [-Goal perf] [-Note '...'] [-Hyp '...'] -Root "<repo>"` | 10 列 TSV，无 BOM + LF，与 `loop.sh` 字节一致 |
-| 阶段 6 回滚 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command revert -Root "<repo>"` | 只回滚代码，保留 `.dev/` / `.arch.json` / `tasks/` |
-| 阶段 6 最优值 | `pwsh -File "<SR>\dev\scripts\dev-loop.ps1" -Command best -Root "<repo>"` | 含 baseline 的历史最优；空表示无可比值 |
-
-关键约束（封装后依然成立，不得因"脚本会处理"而省略）：
-
-- `decide` 优先级固定：`INVALID`（指标抽取失败，停止当前方向，不重试同一命令）→ `BASELINE`（先补基线）→ `NA`/`SKIP`（去留交给门禁，不得谈性能提升）→ 无可比值 → `METRIC_TARGET` 达标（优先于 epsilon，两个方向都判）→ epsilon 改善 → 持平处置（perf 轮持平为 REVERT）。
-- `next` 检查顺序固定：target → `no_improve` → `gate_failures` → `doom_loop` → `max_rounds`。**gatefail 必须逐次记账**，否则尾部连续失败条件永不触发。
-- `KEEP` 先 commit 再记账：`git add -A; git commit -m "dev(round N): <假设> [<metric>=<值>]"`；账本审计拒绝时不产生 commit。
-- 架构判定用 Python 跨平台脚本 `check-arch.py`；原生判定项目（`origin=native`）不生成 `.arch.json`，改跑项目自带判定作为证据；缺 python 就在报告写"未判定分层"，不得声称架构没问题。
-- bench 锁用 mkdir 原子创建 + 30 分钟残留回收 + 超时判 FAIL，与 `gate.sh` 同源；不可跳过锁直接跑。
+**详细命令按需加载**：安装方式、`dev-gate.ps1` 与 `dev-loop.ps1` 的完整命令表与参数（含 fleet 并发时的 `-LockDir`），在 `references/windows-native.md`。命中 `$win -and -not $hasBash` 时、动手跑第一条命令之前读一遍。判定规则本身与阶段 4/6 正文完全相同，不因载体不同而改变——载体细节以该文件为准，判据以正文为准。
 
 ## 阶段 0：把需求变成判据
 
@@ -181,7 +154,6 @@ winget install --id Microsoft.PowerShell -e   # 可选：装 7.x
 
 **详细规则按需加载**：形态判定表、`--init` / `--evidence` / `--verify` 的生成与自检、`--blind-spots` 覆盖度处置、`--intra` 层内方向、向用户复述格式，在 `references/arch-contract.md`。判定需要认领或生成契约后、动手之前完整读一遍。**不得因为"我记得规则"而跳过读取**——上面的硬约束每次都可见，细则以该文件为准；两处冲突时以上面正文为准。
 
-
 ## 阶段 0.5：存量模块诊断（可选；改造类需求，或 arch 报警后）
 
 **触发条件**（满足任一，两者共用"每需求最多 1 次"的额度）：
@@ -223,7 +195,6 @@ winget install --id Microsoft.PowerShell -e   # 可选：装 7.x
 **中文路径兼容**：Git 默认会把中文路径显示为转义字节序列；需要可读输出时用 `git config core.quotepath false`（仓库级配置，属于本机便利设置不入库）。所有涉及文档路径的 shell 变量**必须加双引号**（`"$doc_path"`、`"$md_path"`），包括读取、校验与回写；不得把路径裸拼进命令行。切片文档 `.dev/tasks/<id>.md` 仍用英文 slug——它在 `.dev/` 内、不入库，是过程产物，与本条无关。
 
 **详细规范按需加载**：文档的专有名词写法（术语表三件套、首次出现带中文译文）、三大部分细则（九段产品需求 / Go proposal 风格取舍 / 分级实现契约）与写完后的质量闸门，在 `references/design-doc.md`。阶段 1 判定"不跳过"之后、动笔之前完整读一遍；写完必须回读该文件的「文档质量闸门」逐条自检，任一不满足就重写对应段落。**不得因为"我记得规则"而跳过读取**——上面的命名规则每次都可见（硬约束），细则与闸门以该文件为准；两处冲突时以上面正文为准。
-
 
 ### 1c. 确认闸门
 
@@ -345,7 +316,7 @@ bash <skills_root>/modern-go/scripts/modern_index.sh --section <起始行>
 | 两者都有（monorepo） | 各跑一次；改动所在那侧必须全绿，另一侧若被波及也要跑 |
 | 都没有 | 跳过门禁，并在报告里写明"本项目无可用门禁"——**不得**用模型自评代替 |
 
-**Windows 且 PATH 无 bash**：上表的 `bash ...gate.sh` 改成前文「宿主执行环境：Windows 走原生 PowerShell，不找 bash」里的原生命令，判据逐项对应（build/vet/test/lint + python 架构判定 + bench），不要临时去找 Git Bash / WSL。
+**Windows 且 PATH 无 bash**：上表的 `bash ...gate.sh` 换成 `references/windows-native.md` 命令表里的 `dev-gate.ps1`，判据逐项对应（build/vet/test/lint + python 架构判定 + bench），不要临时去找 Git Bash / WSL。
 
 - `--require-arch` 让"没有契约"变成门禁失败，而不是一句可忽略的 skip——它不是额外要求，只是把 0a 的产出用退出码兜住。项目已有原生架构判定（`origin=native`）时**不要带这个参数**，改带 `--native-arch internal/archgate`（或对应路径），并在 criteria 里直接跑那个原生脚本/测试；带错只会因为"没有 `.arch.json`"报一个与事实相反的红灯。
 - `--native-arch` 只声明"分层由谁判"，让 `arch` 段输出明确的 skip 原因；判定本身仍由调用方跑原生测试/脚本完成，不在门禁内重复实现。原生判定与 `go-gate` 的 `arch` 段**不要同时启用**：两套分层规则并存必然漂移（见 `go-gate` 反模式）。声明原生判定后门禁**一律不读 `.arch.json`**；仓库里若还有历史遗留的契约，会打印 warn 并说明本次不读它——核实后移走或删除，不要留着等下一轮误用。
@@ -410,7 +381,7 @@ grep -n '^### ' <skills_root>/refactor/SKILL.md    # 定位手法章节（Compos
 
 ### 6. 判定与结算
 
-**判定必须由 `loop` 技能给出，不由本会话自行裁定。** 编排层只提供输入：指标值与本轮目标。指标来源唯一是门禁输出，不从日志里人工挑数字。**Windows 无 bash 时**：按前文「宿主执行环境」调 `dev-loop.ps1` 的 `decide` / `next` 子命令读同一份 `.dev/results.tsv`，判定契约与下方脚本路径完全相同，不要用"模型估算"替代。
+**判定必须由 `loop` 技能给出，不由本会话自行裁定。** 编排层只提供输入：指标值与本轮目标。指标来源唯一是门禁输出，不从日志里人工挑数字。**Windows 无 bash 时**：按 `references/windows-native.md` 的命令表调 `dev-loop.ps1` 的 `decide` / `next` 子命令读同一份 `.dev/results.tsv`，判定契约与下方脚本路径完全相同，不要用"模型估算"替代。
 
 ```bash
 LOOP=<skills_root>/loop/scripts/loop.sh
@@ -627,15 +598,14 @@ arch_drift 与 intra_layer：<各 K 条 → 已修 / 改契约并经用户确认
 | `stop_after=design` 但阶段 1 被跳过 | 回到阶段 0 澄清设计文档的归属，不空手进收尾 |
 | 起始门禁就失败 | 先修复到全绿再进入 round 1，作为 `round 0` 记录，不占 `rounds_max` |
 | `arch` 门禁报警（跨层依赖 / 未分层新包） | 回 3b 修依赖方向；不得 `--skip arch`、放宽 `allow`、往 `ignore` 加路径。确需新方向 → 改 `.arch.json` 并请用户确认，列入"未解决" |
-| 项目有分层迹象但无 `.arch.json` | **先查原生判定**（`internal/archgate`、`depguard`、`scripts/check-arch*`）：有则沿用它，不再造 `.arch.json`；没有则按形态当场生成（目录即层 `--init --write`；切片/平铺 `--evidence` → 写 → `--verify`）。只有用户明确要求不动契约、或非 Go 项目时才豁免，且须在报告登记"未判定分层" |
-| 跑到阶段 4/5 才发现没有 `.arch.json` | 先看 `arch` 段 skip 原因：写"原生契约 … 由调用方直接判定"且 `origin=native`、原生命令本轮跑过 → 正常，不生成第二份契约；写"仓库无 `.arch.json`" → 0a 漏做，回 0a 生成（每需求最多回跳 1 次），不在门禁里用 `--skip arch` 糊过去 |
+| 项目有分层迹象但无 `.arch.json` | 先查原生判定（`internal/archgate`、`depguard`、`scripts/check-arch*`），有则沿用；无则回 0a 按 `references/arch-contract.md` 的形态表生成并 `--verify` 通过。仅"用户要求不动契约"或"非 Go 项目"可豁免，且须在报告登记"未判定分层" |
+| 跑到阶段 4/5 才发现没有 `.arch.json` | 看 `arch` 段 skip 原因：`origin=native` 且原生命令本轮跑过 → 正常，不再造第二份契约；写"仓库无 `.arch.json`" → 0a 漏做，回 0a 生成（每需求最多回跳 1 次），不许用 `--skip arch` 糊过去 |
 | `loop decide` 未初始化 / 输出 `BASELINE` | 前者回阶段 3-6 开头跑 `loop init`；后者是账本里没有 baseline 行，跑 `loop baseline <值或NA>` 后重判。`BASELINE` 不是 KEEP，不许据此保留改动；`baseline NA` 是合法基线，不需要补数值 |
 | 门禁连续失败但 `loop next` 没给 `STOP:gate_failures` | 说明失败轮没记 `gatefail`。补记后重跑 `loop next`；不要靠模型数轮数自行停止 |
 | `loop revert` 后 `.arch.json` 或 `tasks/*-设计.md` 消失 | 不是"契约本就不该存在"——是回滚用了不带保留路径的旧命令或手工 `git clean`。恢复文件后重跑门禁；`loop revert` 必须保留 `.dev/`、`.arch.json`、`tasks/` |
 | 子代理报 `arch_drift`，但项目无契约 | 该条作废，记"无契约可对"；不许凭印象补规则再据此提修改 |
-| `--blind-spots` 报本次要改的包是盲区 | **不是可忽略的提示**。二选一：补规则（改裁决，须用户确认）或登记 `decided`+文档出处。两者都不做就不许进阶段 1——否则那条 `arch` 判据对本次改动是真空绿 |
-| `--intra` 报某包与一组既在上又在下 | 先查该组内部是否已有裁决（例：§5.8 的 host/* 之间允许互相 import）。有 → 登记出处；无 → 拿用户拍板定方向，不要自行决定谁在上 |
-| 写了一条"该组内部不设墙"的结论，但没写进任何文档 | 等于没裁决。下一轮还会重新发现同一个问题，且结论会随轮次漂移。写进 `AGENTS.md` 或契约出处，再登记 `decided` |
+| `--blind-spots` 报本次要改的包是盲区 | 不许当提示忽略，也不许只记录。按 `references/arch-contract.md`「盲区必须处置」二选一做完才进阶段 1；否则那条 `arch` 判据对本次改动是真空绿 |
+| `--intra` 报某包与一组既在上又在下，或给出组内裁决却没落文档 | 先查该组是否已有裁决（例：§5.8 的 host/* 之间允许互相 import）：有 → 登记出处；无 → 用户拍板，不自行决定谁在上。结论必须写进 `AGENTS.md` 或契约出处并登记 `decided`——只写在对话里等于没裁决，下一轮会重新发现且结论随轮次漂移 |
 | 第 3 轮起才发现架构早就被改坏（存量欠账） | 不在本轮修。改契约前先问用户，把清单写进"未解决"，清债走独立 `refactor` 需求 |
 | 门禁返回 rc=2 | 环境问题（无 go / 非 Go 模块 / 无 package.json），停止并报告 |
 | benchmark 抖动导致判定摇摆 | 提高 `BENCH_RUNS` 到 7；不要降低 epsilon 来"稳定"结论 |
@@ -662,6 +632,8 @@ arch_drift 与 intra_layer：<各 K 条 → 已修 / 改契约并经用户确认
 - 用 `modern-web-guidance` 替代 `typescript`——前者检索平台/UI 指南，后者管 TS 类型纪律，门禁全绿不代表类型设计合格。
 - 把框架类型穿透用的局部 `as any` 例外扩大到整个对象、返回值或业务数据，或反过来因为指南建议了例外就取消其它代码的类型纪律。
 - 一轮内同时做重构 + 修 bug + 调优，事后无法归因。
+- 循环末尾"抢救"一部分已被 revert 的代码，导致工作树与 `run.json`、`results.tsv` 三处不一致，下一轮从错误状态继续。
+- 把 `rounds_max` 调成 20 期待"跑满总会收敛"——收敛靠判据与停止条件，不靠轮数；轮数调大只会把同一个坏假设重复二十次。
 - 指标退化仍保留改动（"虽然慢了但更清晰"）——清晰度应作为独立轮次的 `refactor` 目标。
 - 用子代理的审阅结论直接替代验证（子代理也会臆断；blocking 必须逐条验真）。
 - 把跨层依赖当"结构问题"延后——它不会自愈，只会随需求累积到改不动；架构层问题必须当轮处理。

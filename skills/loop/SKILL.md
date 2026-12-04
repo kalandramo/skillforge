@@ -159,14 +159,17 @@ M=$(bash my_measure.sh | bash $LOOP metric --name=p99)  # 或显式指定
 
 | 情况 | 输出 | 理由 |
 |---|---|---|
+| 指标非数值（`loop metric` 报错 / 指标名漂移） | `INVALID`（rc=2） | 最高优先级：拒绝把解析失败当成结论。报错里列出**别的**指标名时更要停——改名重试等于把 A 指标的数据安到 B 名下 |
 | 账本还没有 baseline 行 | `BASELINE` | 第一轮需先建立基线；`baseline NA` 是合法基线，不触发此行 |
-| 有 baseline 行但无数值最优（baseline=NA） | `KEEP` | 没有可比对象，去留交给门禁；不谈性能提升 |
+| 指标 = `NA`/`SKIP` | `KEEP` | 无度量时性能结论不成立，去留交给门禁 |
+| 有 baseline 行但无数值最优（baseline=NA） | `KEEP` | 没有可比对象，既不算改善也不算退化；不谈性能提升 |
+| 最优值已达 `METRIC_TARGET` | `KEEP` | 优先于 epsilon，`lower` / `higher` 两个方向都判——达标即达标，与"比上一轮快了多少"无关 |
 | 改善 ≥ epsilon | `KEEP` | 达到可归因门槛 |
 | 改善 < epsilon 且 `--goal=perf` | `REVERT` | 噪声不算成绩 |
 | 改善 < epsilon 且非 perf | `KEEP` | 功能性收益不应因"没变快"被丢弃 |
 | 劣于最优 | `REVERT` | 退化不保留，除非用户显式要求 |
-| 指标 = `NA`/`SKIP` | `KEEP` | 无度量时由门禁单独决定 |
-| 指标非数值 | `INVALID`（rc=2） | 拒绝把解析失败当成结论 |
+
+表内顺序即判定优先级，与 `loop.sh` 的 `decide` 分支一一对应；改实现必须同步改这张表，否则调用方会照错的顺序理解结果。
 
 ## 状态文件
 
