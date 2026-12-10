@@ -10,7 +10,7 @@
 
 **专有名词中英文对照**：用户可能不熟悉英文专有名称，文档必须给出中文译文，不能只写裸英文。规则如下：
 
-1. **术语表**：文档开头（第一部分之前）放"术语表"，三列——中文 / 英文缩写 / 英文全称或说明。覆盖全文所有专有名词，供读者随时回查。简版文档也要——只要出现专有名词就建，哪怕只有三行。
+1. **术语表**：文档开头（第一部分之前）放"术语表"，三列——中文 / 英文缩写 / 英文全称或说明。覆盖全文所有专有名词，供读者随时回查。**门槛**：专有名词 ≥ 3 个时强制建表；少于 3 个的简版文档可不建，直接在首次出现处写"中文（English, 全称）"。这条门槛可在 `AGENTS.md` 里用 `glossary_min_terms: N` 覆盖（默认 3）；设成 0 表示总是建表。
 2. **覆盖范围**：三类均须收录——① 产品/技术缩写（PRD、SPEC、RFC、API、ADR、RBAC 等）；② 领域业务术语（本项目/本系统的实体、角色、流程名）；③ 项目工作流术语（US-N、FR-N、tracer bullet、baseline、keep/revert 等）。
 3. **首次出现**：任何英文专有名词首次出现必须带中文译文，格式统一为 `中文（English 缩写, English 全称）`，例：`产品需求文档（PRD, Product Requirements Document）`、`基于角色的访问控制（RBAC, Role-Based Access Control）`。禁止只写裸英文缩写。
 4. **后文**：允许直接用缩写（如 `RBAC`、`FR-002`），前提是术语表能查到；不要求每次重复中文，避免拖慢阅读。
@@ -69,6 +69,29 @@
 - API 设计列出每个端点的方法、路径、鉴权、请求响应结构、错误码；
 - 测试策略包含**映射表**：每条 US-N 的验收标准至少对应一个测试用例，每条 FR-N 落到某个 API 端点或业务规则；
 - **质量红线**：不许出现 TBD/TODO——要么现在解决，要么明确挪进第一部分的"待解问题"；不要复述第一部分的内容，这一部分只增加技术深度。
+
+**可机械对账的契约块（API / 错误码 / 字段）**：在第三部分用 fenced code block 写结构化条目，让阶段 7 的 `contract_check.sh` 能从代码里机械核对，而不是靠模型逐条读。三种块可按需只用其一：
+
+````markdown
+```contract-routes
+GET /api/v1/users/:id
+POST /api/v1/users
+```
+
+```contract-errors
+ErrUserNotFound = USER_NOT_FOUND
+```
+
+```contract-fields
+User.id = int64
+User.name = string
+```
+````
+
+- `contract-routes` 每行一个端点（方法 + 路径），对应 Go 里的 `.GET("/path")` 等注册；
+- `contract-errors` 每行 `错误码常量 = 对外错误码`，对应 `ErrFoo = "..."` 或 `errors.New("...")`；
+- `contract-fields` 每行 `实体.字段 = 类型`，对应 `type Xxx struct` 内的字段，字段名大小写不敏感。
+- 只对**本需求新增或改动**的条目写块；历史契约不补写。写了就必须能对上——阶段 7 跑 `contract_check.sh`，声明的条目在代码里找不到即判失败。简版功能无新 API / 新字段时，不写任何契约块是正常的，`contract_check.sh` 会输出"对账条目 0"并判通过。
 - **架构一节引用全局契约，不重新描述。** 落笔前先确认被引用的东西真的存在（`test -f` 或 `test -d`），再按实际情况四选一：
   - **有原生判定** → "分层由 `internal/archgate`（`forbiddenImports`，L0–L6 口径见 `docs/设计契约.md`）判定；本次新增包 `x` 归 L4，未新增允许方向"。
   - **有 `.arch.json`** → "沿用 `.arch.json` 的 N 层（verify pass）；本次新增包 `x` 归 `domain` 层；新增允许边 `app → foo`"。

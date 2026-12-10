@@ -7,7 +7,9 @@
 - 第一次用 → [三分钟上手](#三分钟上手)
 - 不知道该怎么说 → [常用台词速查](#常用台词速查)
 - 装不上 / 不生效 → [常见困惑](#常见困惑)
-- 22 个技能分别干什么 → [技能速查](#技能速查)
+- 22 个可触发技能 + 2 个参考技能分别干什么 → [技能速查](#技能速查)
+
+<!-- 数量口径锚点：check-consistency.sh 读取下面这句的可触发数，与 install.sh 的 EXPECTED_SKILLS（安装数，含参考型）分别校验。改数量时两处一起改。 -->
 
 ## 三分钟上手
 
@@ -20,7 +22,7 @@ git clone https://github.com/kalandramo/skillforge.git ~/code/skillforge
 bash ~/code/skillforge/install.sh
 ```
 
-脚本会自己找到你机器上装了的客户端（WorkBuddy / ZCode / Qoder / Trae CN / Codex），把 22 个技能链接进它们的技能目录。输出里出现 22 行 `[link]`（Windows 上是 `[junction]`）就是成功，不需要你做别的。若有个别技能被标成 `[skip]`，说明那个名字你已经装了别的东西，脚本不肯覆盖——先看[常见困惑](#常见困惑)。
+脚本会自己找到你机器上装了的客户端（WorkBuddy / ZCode / Qoder / Trae CN / Codex），把 24 个技能链接进它们的技能目录——其中 22 个可触发，`principles` 与 `parallel-dispatch` 是参考型、不占触发列表但必须安装（其它技能按名引用它们）。成功的唯一判据是结尾那行 `完成：挂载 24，跳过 0，失败 0`——**不要数 `[link]` 行数**，因为 Windows 上会退成 `[copy]`，已有同名目录会记 `[skip]`，行数本来就不等于技能数。装完跑 `install.sh --check` 应输出「全部已同步」。若有个别技能被标成 `[skip]`，说明那个名字你已经装了别的东西，脚本不肯覆盖——先看[常见困惑](#常见困惑)。
 
 Windows 且只有 PowerShell 的话，第二条命令换成 `& "$env:USERPROFILE\code\skillforge\install.ps1"`，其余不变，细节见[安装](#安装)。
 
@@ -81,9 +83,9 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 |---|---|---|
 | 从头做完一个需求 | 端到端实现这个需求 / 做个功能 / 一条龙做完 | `dev` |
 | 只生成设计文档，不写代码 | 只做设计 / 出个设计文档就停 / 写设计文档 / 生成 spec | `dev`（`stop_after=design`，见[只生成设计文档](#只生成设计文档)） |
-| 跑完核对设计与实现是否一致 | 同步设计文档 / 文档和代码对一下 | `dev`（完整收尾强制执行，见[收尾的文档同步](#收尾的文档同步)） |
-| 第二次优化后回写第一次的功能文档 | 优化这个性能并同步原设计文档 / 更新之前的文档 | `dev`（需求里指定 `doc_path`，见[收尾的文档同步](#收尾的文档同步)） |
-| 跑完顺手沉淀踩坑经验 | 这条坑记到 AGENTS.md / 跑完顺手记一下 | `dev`（完整收尾强制执行，见[收尾的经验沉淀](#收尾的经验沉淀)） |
+| 跑完核对设计与实现是否一致 | 同步设计文档 / 文档和代码对一下 | `dev`（完整收尾强制执行，见[收尾的文档同步](docs/design/internal-specs.md#收尾的文档同步)） |
+| 第二次优化后回写第一次的功能文档 | 优化这个性能并同步原设计文档 / 更新之前的文档 | `dev`（需求里指定 `doc_path`，见[收尾的文档同步](docs/design/internal-specs.md#收尾的文档同步)） |
+| 跑完顺手沉淀踩坑经验 | 这条坑记到 AGENTS.md / 跑完顺手记一下 | `dev`（完整收尾强制执行，见[收尾的经验沉淀](docs/design/internal-specs.md#收尾的经验沉淀)） |
 | 做前端界面 / 改 UI 样式 | 加个弹窗 / 响应式表格 / 改暗色模式 / 这个界面太旧 | `dev`（宿主可用时按需检索 `modern-web-guidance`，见[前端开发的四层分工](#前端开发的四层分工)） |
 | 只跑质量检查 | 跑门禁 / 验证这个 Go 改动 / Go 质量检查 | `go-gate` |
 | 跑 TS 的门禁 | 跑 TS 门禁 / TypeScript 类型检查 / 前端质量检查 | `ts-gate` |
@@ -95,8 +97,9 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 | 换成更现代的 Go 写法 | 现代化这段 Go / 更地道的写法 / modernize | `modern-go` |
 | 弄懂一段代码 | 这段代码怎么跑的 / 讲清楚这个 / 为什么这么写 | `explain` |
 | 写文档或提交信息 | 写 README / 写 PR 描述 / 写提交信息 / 去 AI 味 | `writing` |
-| 定设计方向 / 判断这版好不好 | 这个设计好不好 / 配色 / 帮我改稿 / 设计方向怎么定 | `writing`（§4） |
-| 照截图复刻一个界面 / 验收 | 照这个截图复刻 / 按参考图做一版 / 界面验收 | `writing`（§4） |
+| 定设计方向 / 判断这版好不好 | 这个设计好不好 / 配色 / 设计方向怎么定 | `design-review`（只判断，不改代码） |
+| 照截图复刻一个界面 | 照这个截图复刻 / 按参考图做一版 | `dev`（前端分支实现）→ `design-review`（验收） |
+| 验收一个界面 | 界面验收 / 这版界面哪里不对 | `design-review` |
 | 几个方案挑一个 | 多做几版比比 / 几个方案挑一个 / 并行试几种做法 | `arena` |
 | 多个需求同时推进 | 并行推进这几个需求 / 多需求并发 / 同时开几条线 | `fleet`（见[多需求并发推进](#多需求并发推进)） |
 | 分头并行地查 | 分头查 / 并行覆盖一下 / 多切片扫一遍 | `swarm` |
@@ -105,8 +108,7 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 | 留一份能审的决策记录 | 留个决策日志 / 记一下决策 / 我事后要能审 | `show-me-your-work` |
 | 把任务想得更深 | 这任务怎么做得更深 / 重写我的提示词 / 专家会怎么做 | `sharpen` |
 | 把我的习惯变成技能 | 把我习惯固化下来 / 做个我的工作模式 | `automate-me` |
-| 没有现成流程可套 | 自己编排一下 / 你看着办但要能查 | `figure-it-out` |
-| 不知道用哪个，让它自己挑 | poteto / 用这个风格工作 | `poteto-mode` |
+| 不知道用哪个，让它自己挑 | 不知道用哪个技能 / 该走什么流程 / 帮我编排一下 / 用这个风格工作（poteto） | `route`（无匹配时走兜底剧本） |
 | 核实一条结论 | 用 jev 判断 / 核实这条结论 | `jev-judgment`（需先配 MCP） |
 
 ## 只生成设计文档
@@ -149,39 +151,9 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 - `modern-web-guidance` 是 WorkBuddy 用户级技能，**不在本仓库内**。其它宿主（Codex / Qoder / Trae 等）没有它时，`dev` 会标注"未检索现代 Web 指南"并继续，不阻断——不会因此编造指南内容。
 - 该技能对新近落地的 HTML 属性建议局部 `{...({ popover: 'hint' } as any)}`，这是让新属性穿透框架类型的例外，不是放宽 `typescript` 的"禁止 `as` 强转"。断言只允许作用于该属性展开表达式本身，不得扩大到对象整体、返回值或业务数据。
 
-## 文档里的代码引用口径
+## 内部规范
 
-`dev` 产出的文档与报告里，代码/路径引用按三种性质处理，不一刀切：
-
-| 性质 | 出现位置 | 写法 |
-|---|---|---|
-| **证据 / 评审报告** | 审阅发现、回滚理由、`.dev/REPORT.md` | 坐标就是内容，绑定当时的 rev 冻结。报告头部写明"代码基线：`<branch>@<rev>`"，里面的 `main.go:1134` 指那个基线上的位置。死链不用修——修了等于把历史改写成现在 |
-| **活文档**（设计稿、架构图） | `tasks/<中文功能名>-设计.md` | 留路径、别留行号。写 `session/store.go` 的 `Evictor` 比写 `store.go:78` 寿命长得多 |
-| **契约**（层表、接口口径） | 第三部分的实现契约 | 尽量不写坐标，包名 / 接口名 / 端点名就够，口径不依赖代码布局 |
-
-判断标准一句话：维护成本超过导航价值时，引用降级为「rev + 符号」，不再回填路径。历史报告里的旧坐标即使指向已改名的文件也保留原样，读者要复现就 checkout 报告头部的基线。设计文档写完后会按这三档自检，回写时也遵守同一口径。
-
-## 收尾的文档同步
-
-完整跑完 `dev` 后，阶段 7 会**强制对照设计文档与实际实现**，不需要你提醒，也不会静默跳过。
-
-- 核对 `tasks/<中文功能名>-设计.md` 第三部分（实现契约）：API、数据模型、错误码、字段、测试映射等，逐条比对设计值与实际值。历史英文命名的文档按 `doc_path` 指定路径照常对账，不改名。
-- 偏差清单写进 `.dev/REPORT.md`，一次性问你"是否回写？"——事实性修正建议回写，方向性变更（架构、被弃方案、新增模块）必须你明确确认；你说"你定"时**默认不回写**。
-- 确认后只改偏差涉及的条目，**不重写全文**，并在文末追加同步记录；不自动提交、不推送。回写遵守[代码引用口径](#文档里的代码引用口径)：活文档留路径 + 符号、不写行号，契约只写包名/接口名/端点名；历史报告里的旧坐标保留原样。
-- 偏差数为 0 也要在报告里写明；无对账文档（本次未产出、也未指定）时写"无设计文档可核对"，不省略章节。
-
-**第二次 dev 回写第一次的功能文档**：每次 `dev` 都会重写自己的 `.dev/run.json`，所以第一次记下的 `doc_path` **不会自动继承**。第二次做性能优化且没重跑阶段 1 时，在需求里写明要同步哪份文档即可，例如：`优化这个功能的性能，同步 tasks/登录接口限流-设计.md`。指向历史英文文档同样合法。`dev` 会校验路径、列出偏差清单，仍经你确认后才回写；只改本次触及的条目，不把历史欠账一起补进去。若只说"同步文档"未指定路径，`dev` 会列出 `tasks/*.md` 让你选，不自行推断。
-
-## 收尾的经验沉淀
-
-同样是阶段 7 的**强制步骤**。先扫描六类证据源（回滚账本、门禁失败日志、停止原因、被拒的审阅发现、待解问题变更、环境工具异常），逐项写结论——**只写"无"视为未执行**。
-
-- 候选写进 `.dev/REPORT.md` 的"经验候选"表（现象 / 根因 / 规避动作 / 适用范围 / 归属），一次性问你"是否写入项目 `AGENTS.md`？"，答复记入表里。
-- 只写项目特有的**规则化条目**（"约束——一句理由"），不写"某天遇到…"的流水账；写入前语义去重，不自动提交。
-- 归属为"skill 改进"的坑不写进 AGENTS.md，只在报告里提示改对应 skill；"一次性偶发"的坑标注后不落盘。
-- 你说"你定"或否决时**默认不写入**，候选仍留在报告里供事后决定。
-- 只做设计（`stop_after=design`）或设计加切片时跳过本节——没跑实现与门禁，没有真实踩坑可提炼。
-- 需要系统性复盘或产出新技能时用 `reflect`；这里不展开多角色评审。
+实现细节、引用口径、技能写作规范已移入 [docs/design/internal-specs.md](docs/design/internal-specs.md)，用户手册不再内嵌。
 
 ## 多需求并发推进
 
@@ -190,7 +162,7 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 说一句「并行推进这几个需求：订单列表分页、接口限流」，`fleet` 会：
 
 1. 受理校验：仓库根、主树干净、有 `go.mod`、至少两个需求、需求之间文件不重叠。任一项不过就拒绝整批，不硬上。
-2. 建树：`.workbuddy/worktrees/<slug>/`，分支 `dev/<slug>`，默认并发 2（上限为核数一半，最多 4）。
+2. 建树：`.skillforge/worktrees/<slug>/`，分支 `dev/<slug>`，默认并发 2（上限为核数一半，最多 4）。
 3. 调度：每个需求一个子代理跑 `dev`，完成一个补一个。单个失败不影响其余。
 4. 汇总：一张表给出每个需求的验收、指标、报告路径，外加合并顺序建议。**不自动 merge、不 push、不删 worktree**。
 
@@ -212,7 +184,7 @@ bash skills/fleet/scripts/fleet.sh cleanup                      # 只盘点，�
 
 ## 第一次用，按这个顺序
 
-不要一上来就用 `dev`（它会跑很久）或 `poteto-mode`、`swarm`（会一次拉起好几个子代理，又慢又吵）。建议：
+不要一上来就用 `dev`（它会跑很久）或 `route`、`swarm`（会一次拉起好几个子代理，又慢又吵）。建议：
 
 1. **`explain`** —— 零风险，随便挑一段代码说「这段代码怎么跑的」，先感受一下"技能被加载"是什么样。
 2. **`go-gate`** —— 一句话，几秒出结果，看退出码和 JSON 报告（TS 项目换成 `ts-gate`）。
@@ -230,7 +202,7 @@ bash skills/fleet/scripts/fleet.sh cleanup                      # 只盘点，�
 先确认装在 `~/.agents/skills/`，不是 `~/.codex/skills/`——后者是旧位置。再在 Codex 里输入 `/skills` 看列表。还看不到就重启 Codex（技能在启动时扫描）。`bash install.sh --check` 能确认链接是否真的建好了。
 
 **Codex 里技能不自动触发，非要 `$名字` 才用？**
-Codex 给初始技能列表设了预算，技能多时会缩短各条 description——触发词越靠后越容易先丢。本仓库 22 个技能合计约 4k 字符，实测在同一台装了 57 个技能的机器上仍未触发缩短；但你另外装得更多时就会。两种解法：把 `~/.codex/config.toml` 的 `skills.max_context_tokens` 调大（上限 10000），或直接用 `$dev` 点名。想确认当前状态，跑 `codex debug prompt-input` 看模型实际拿到的清单。
+Codex 给初始技能列表设了预算，技能多时会缩短各条 description——触发词越靠后越容易先丢。本仓库 22 个可触发技能合计约 3.1k 字符，实测在同一台装了 57 个技能的机器上仍未触发缩短；但你另外装得更多时就会。两种解法：把 `~/.codex/config.toml` 的 `skills.max_context_tokens` 调大（上限 10000），或直接用 `$dev` 点名。想确认当前状态，跑 `codex debug prompt-input` 看模型实际拿到的清单。
 
 **感觉它读了很多东西、变慢了？**
 技能文档加起来几千行，但设计上**从不整份加载**：`dev` 按阶段只读当下需要的部分，`modern-go` 用一个索引脚本按 Go 版本切片，只抽命中的那一节。如果还是嫌慢，改用单点技能（`go-gate`、`explain`）替掉 `dev`。
@@ -268,11 +240,13 @@ Codex 给初始技能列表设了预算，技能多时会缩短各条 descriptio
 |---|---:|---|---|
 | [`modern-go`](skills/modern-go/SKILL.md) | 1162 | `dev` 阶段 3，改动含 `.go` 时 | **索引脚本**：先取 30–46 行清单，命中后再抽单节 |
 | [`refactor`](skills/refactor/SKILL.md) | 716 | `dev` 阶段 5，结构性 blocking 或 `refactor` 轮次 | `grep '^### '` 定位手法，抽一节 |
-| [`smell`](skills/smell/SKILL.md) | 750 | `dev` 阶段 0.5（存量改造，或 `arch` 报警后的局部 import 图分析），每需求最多 1 次 | 全量读一次，报告落地后即卸载 |
+| [`smell`](skills/smell/SKILL.md) | 见文件 | `dev` 阶段 0.5（存量改造，或 `arch` 报警后的局部 import 图分析），每需求最多 1 次 | **索引脚本**：`smell/scripts/smell_index.sh` 列章节，只抽命中的类别；行数与加载方式由 check-consistency.sh 校验 |
 | [`jev-judgment`](skills/jev-judgment/SKILL.md) | 见文件 | 按需：筛查不可信文本、对照证据核实、语义选优/分类、完成门禁 | 全量读；**需宿主配置 jev MCP + TypeSafe API key**，未配置时不可用 |
 | [`principles`](skills/principles/SKILL.md) | ~100 | dev/loop/go-gate/refactor/writing 在相应阶段引用 | 按需读（参考型，非单独触发）；由 pstack 的 24 条 principle-* 合并而来，另新增 2 条 |
-| [`figure-it-out`](skills/figure-it-out/SKILL.md) | ~90 | 无更窄剧本时的通用兜底编排（/figure-it-out） | 全量读；改编并合并自 pstack 的 figure-it-out |
-| [`writing`](skills/writing/SKILL.md) | ~345 | 写 / 审文档、PR 描述、提交信息；润色去 AI 味；前端 UI 收尾闸门；设计方向判断、照稿复刻、界面验收（§4） | 全量读；由 pstack 的 technical-writing + unslop + impeccable 合并而来，另加设计判断一节（源自 Duoasa-skill 与 DSH-to-Figma） |
+| [`parallel-dispatch`](skills/parallel-dispatch/SKILL.md) | 见文件 | arena / swarm / fleet / interrogate 派发子代理时引用：并发上限、超时、失败隔离、结果格式、宿主差异 | 按需读（参考型，非单独触发）；改并发或超时规则只改这一份 |
+| [`route`](skills/route/SKILL.md) | 见文件 + scripts/ | 唯一元路由：按任务选现有技能或剧本并编排；无匹配时走 Bespoke workflow 兜底剧本；含 agent 风格与触发规范 | 全量读；原名 poteto-mode，已并入 figure-it-out 作为兜底分支；自带 TypeScript 工程（scripts/）与 25 个 playbook |
+| [`writing`](skills/writing/SKILL.md) | 见文件 | 写 / 审文档、PR 描述、提交信息；润色去 AI 味；前端 UI 的 `npx impeccable` 负面清单 | 全量读；由 pstack 的 technical-writing + unslop + impeccable 合并而来；正向设计判断已拆到 design-review |
+| [`design-review`](skills/design-review/SKILL.md) | 见文件 | 只判断不改代码：设计方向与配色取舍、复刻保真档位、界面验收六类发现与验证边界 | 全量读；由 writing §4 拆出，源自 Duoasa-skill 与 DSH-to-Figma |
 | [`explain`](skills/explain/SKILL.md) | ~200 | 讲解 / 走查代码（how）、追溯设计动机（why）、大白话传授（teach）、复述目标 | 全量读；由 pstack 的 bro + in-your-own-words + how + why + teach 合并而来 |
 | [`statechart`](skills/statechart/SKILL.md) | 见文件 + scripts/ | 用 TLA+ 画状态图并对运行结果做形式化检查 / 可视化 | 全量读；自带 TypeScript 工程（scripts/），需 Node |
 | [`automate-me`](skills/automate-me/SKILL.md) | 见文件 | 把用户工作习惯提炼成专属 -mode 技能 | 全量读；改编并合并自 pstack 的 automate-me |
@@ -284,9 +258,8 @@ Codex 给初始技能列表设了预算，技能多时会缩短各条 descriptio
 | [`interrogate`](skills/interrogate/SKILL.md) | 见文件 | 多模型对抗审查改动 / 设计，只报告发现不自行改 | 全量读；改编自 pstack 的 interrogate |
 | [`reflect`](skills/reflect/SKILL.md) | 见文件 | 把长任务经验沉淀成新技能 / 可复用教训，多评审角色协同 | 全量读；改编自 pstack 的 reflect |
 | [`show-me-your-work`](skills/show-me-your-work/SKILL.md) | 见文件 | 长任务 / 无人值守决策留痕（TSV：what/why/evidence/result） | 全量读；改编自 pstack 的 show-me-your-work |
-| [`poteto-mode`](skills/poteto-mode/SKILL.md) | 见文件 + scripts/ | 总路由元技能：按任务类型自动选剧本并编排子代理；agent 风格与触发规范 | 全量读；改编自 pstack 的 poteto-mode，自带 TypeScript 工程（scripts/）与 24 个 playbook |
 
-前三者合计约 2600 行 / 35k tokens。**任何一轮循环都不整份加载**——读进去却只用上一条规则，等于把后续轮次的上下文预算提前烧掉。这是 `dev` 里"上下文预算"一节的来源。`jev-judgment` 是例外：它没有规则库，只有一份使用协议，且依赖外部服务（宿主未配置 jev MCP 时整体不触发）。`writing` / `explain` / `statechart` / `automate-me` / `typescript` 为沟通与写作类技能；`arena` / `swarm` / `interrogate` / `reflect` / `show-me-your-work` / `sharpen` 为并行探索与评审类技能；`fleet` 是任务级并发编排，只调度 dev、不参与其内层循环。二者均不参与 `dev` 内层循环，按用户显式触发或 `dev` 阶段 3 的 TS 分支加载。`poteto-mode` 是元路由：按任务自动选剧本并编排上述技能，自身不干活。
+前三者合计约 2600 行 / 35k tokens。**任何一轮循环都不整份加载**——读进去却只用上一条规则，等于把后续轮次的上下文预算提前烧掉。这是 `dev` 里"上下文预算"一节的来源。`jev-judgment` 是例外：它没有规则库，只有一份使用协议，且依赖外部服务（宿主未配置 jev MCP 时整体不触发）。`writing` / `explain` / `statechart` / `automate-me` / `typescript` 为沟通与写作类技能；`arena` / `swarm` / `interrogate` / `reflect` / `show-me-your-work` / `sharpen` 为并行探索与评审类技能；`fleet` 是任务级并发编排，只调度 dev、不参与其内层循环。二者均不参与 `dev` 内层循环，按用户显式触发或 `dev` 阶段 3 的 TS 分支加载。`route` 是唯一元路由：按任务自动选现有技能或剧本并编排上述技能，自身不干活；无匹配时走内置 Bespoke workflow 兜底，不再有第二个「你看着办」的入口。
 
 ### modern-go 为什么要索引脚本
 
@@ -316,34 +289,6 @@ bash skills/modern-go/scripts/modern_index.sh --section 391    # 只抽 slices �
 | `typescript` | 不追踪版本（跨版本稳定规则集） | 涉及版本相关语法/配置时告警，以项目 `tsconfig.json` 和所用版本的官方类型定义为准 |
 
 `dev` 在阶段 3 检查该边界：**只告警、不阻断，也不自行推断新版本特性**。看到告警后需要手动更新对应技能里的规则清单与边界声明——这一步不会自动完成。
-
-## 三条设计原则
-
-以下三节（设计原则、描述即触发条件、modern-go 索引）是**改技能时才需要看**的，只想用的话可以直接跳到[安装](#安装)。
-
-1. **判据必须是机器可读的。** 不用"评分 85/100"这类自然语言打分——格式一漂移就误判。门禁看退出码，性能看 bench 中位数。表达与判断类内容（`writing` §1–§4）本就没有机器判据，只能由人核；这类内容不声称确定性判定，也不用"建议优化"这类假分数充数。
-2. **没有度量就不许出性能结论。** 无 benchmark 时性能阶段显式关闭并在报告里写明"结论不成立"。产生假结论比不产生结论危险得多。
-3. **每轮只允许一个可证伪的假设。** 一轮里同时重构加修 bug 加调优，事后无法归因，指标变化说明不了任何事。
-
-## 描述即触发条件
-
-技能只有在描述写对的时候才会被自动加载。宿主拿到的是每条 `description`，模型据此判断这一轮该不该读它。所以描述按三段写，缺一段就会退化：
-
-1. **能力**：一句话说清它做什么。
-2. **触发**：`当用户说「…」「…」时使用`。触发词用用户真实会说的口语，不要用技能自己的名字——没人会说"帮我 sharpen 一下"。
-3. **边界**：`不适用于…（用另一个技能）`。这是防误触发的唯一手段，重叠的几组技能（dev / poteto-mode / figure-it-out、arena / swarm）尤其需要。
-
-三条硬约束：
-
-- **只用一个 `description` 字段**，中英触发词都放进去。不写 `description_zh` / `description_en`——不确定宿主读哪个字段，单字段最稳，而且省掉 2/3 的描述体积。
-- **不写来源说明**。"合并自 xxx 项目（MIT）"对触发零贡献，却占着每次会话都要加载的预算。来源统一记在本文件的来源章节。
-- **控制在 480 字节内**。描述越长，关键触发词的权重越低。当前 22 条合计约 7.4KB（`go-gate` 479、`dev` 478、`writing` 477 字节，三条贴近上限）。
-
-新增技能或改描述后跑一次校验：
-
-```bash
-ruby -ryaml -e 'Dir.glob("skills/*/SKILL.md").each { |f| YAML.safe_load(File.read(f)[/\A---\n(.*?)\n---\n/m, 1]) }' && echo ok
-```
 
 ## 安装
 
@@ -468,7 +413,7 @@ skills/<name>/
 
 - 上游的 `review-it` 依赖宿主内置 `/review`、`codex review`。这两个命令只有 Codex 有，WorkBuddy / ZCode / Qoder / Trae CN 都没有，五家行为会因此不一致 → 本仓库改为 `dev` 阶段 5 的自包含子代理审阅，五个客户端走同一条路径，判定契约（blocking 逐条验真、发现须带运行证据）不依赖任何宿主的内置命令
 - 上游的判定分散在提示词里 → 本仓库抽成 `loop` 脚本，停止条件有确定性输出
-- 上游 23 个技能同时启用会让上下文在第一步就吃紧 → 本仓库只收录 Go 后端链路真正用得上的九个，其余留在上游
+- 上游 21 个技能同时启用会让上下文在第一步就吃紧 → 本仓库只收录 Go 后端链路真正用得上的九个，其余留在上游
 - `modern-go` 原样搬入会一次吃掉 15k tokens → 本仓库配了 `modern_index.sh` 做版本切片，按需加载单节
 
 `modern-go`、`refactor`、`smell` 原文来自上游，本仓库只对 `modern-go` 增加了索引脚本与开头使用说明，规则内容未改动。
@@ -489,11 +434,11 @@ git checkout upstream/master -- skills/prd    # 单独取一个，审视后提�
 
 ### pstack
 
-`principles` 与 `figure-it-out` 改编并合并自作者本人的 [`kalandramo/pstack`](https://github.com/kalandramo/pstack) 技能集合（同作者，MIT）。`principles` 把原 24 条独立的 `principle-*` 技能聚合为单篇参考（避免 24 个技能同时占表面积），供 dev/loop/go-gate/refactor 在相应阶段按名引用；`figure-it-out` 是去掉对 pstack 其它技能（poteto-mode / architect / show-me-your-work）依赖后的通用兜底编排剧本，跨引用改为指向本仓库的 `principles` 与 `loop`。
+`principles` 与 `route` 的 Bespoke workflow 剧本改编并合并自作者本人的 [`kalandramo/pstack`](https://github.com/kalandramo/pstack) 技能集合（同作者，MIT）。`principles` 把原 24 条独立的 `principle-*` 技能聚合为单篇参考（避免 24 个技能同时占表面积），供 dev/loop/go-gate/refactor 在相应阶段按名引用；原 `figure-it-out` 技能的通用兜底编排剧本已并入 `route` 的 `playbooks/bespoke-workflow.md`，跨引用改为指向本仓库的 `principles` 与 `loop`。
 
-另有五组技能同样合并自 pstack（同作者，MIT），把原分散的独立技能聚合成单篇、并解开对 pstack 其它技能（poteto-mode 等）的硬依赖：`writing`（technical-writing + unslop + impeccable 合并，覆盖文档规范 / 去 AI 味 / 前端 UI 去 AI 味）、`explain`（bro + in-your-own-words + how + why + teach 合并，覆盖讲解 / 走查 / 动机追溯 / 传授，子代理模型改为由宿主自动选定）、`automate-me`（提炼专属 -mode 技能，unslop 引用改为指向本仓库 `writing`）、`typescript`（TS 类型纪律，原 `type-system-discipline` / `boundary-discipline` 原则引用改为指向本仓库 `principles`）、`statechart`（TLA+ 状态图形式化验证，原样迁入并保留自带 TypeScript 工程）。`typescript` 已接入 `dev` 阶段 3 的 `.ts`/`.tsx` 实现分支。
+另有五组技能同样合并自 pstack（同作者，MIT），把原分散的独立技能聚合成单篇、并解开对 pstack 其它技能（route 等）的硬依赖：`writing`（technical-writing + unslop + impeccable 合并，覆盖文档规范 / 去 AI 味 / 前端 UI 去 AI 味）、`explain`（bro + in-your-own-words + how + why + teach 合并，覆盖讲解 / 走查 / 动机追溯 / 传授，子代理模型改为由宿主自动选定）、`automate-me`（提炼专属 -mode 技能，unslop 引用改为指向本仓库 `writing`）、`typescript`（TS 类型纪律，原 `type-system-discipline` / `boundary-discipline` 原则引用改为指向本仓库 `principles`）、`statechart`（TLA+ 状态图形式化验证，原样迁入并保留自带 TypeScript 工程）。`typescript` 已接入 `dev` 阶段 3 的 `.ts`/`.tsx` 实现分支。
 
-另有七个技能同样迁移自 pstack（同作者，MIT），作为独立技能收编，解开对 pstack 其它技能的硬依赖并把跨引用改写指向本仓库内部技能与 `principles`：`arena`（多候选竞技嫁接）、`swarm`（并行扇出覆盖）、`sharpen`（深化任务重写提示词）、`interrogate`（多模型对抗审查）、`reflect`（复盘沉淀）、`show-me-your-work`（决策留痕）、`poteto-mode`（总路由元技能，自带 scripts/ 工程与 24 个 playbook，跨引用改写指向 dev / loop / go-gate / writing / explain / principles 等）。这批内容原为 pstack 的 Cursor 版，收编时按多客户端重写：各 playbook 中对 `architect`（→ `dev` 设计阶段）、`unslop`/`deslop`/`impeccable`（→ `writing` 的 Unslop / Impeccable 章节）、`principle-*`（→ `principles` 对应条目）的引用已统一改写为本仓库技能；模型选择一律交给宿主自动选型（删掉了 `~/.cursor/rules/pstack-models.mdc` 这类配置文件与 `claude-opus-5-5-xhigh` / `grok-4.7-xhigh-fast` 这类硬编码 slug）；Cursor 专有的 cloud agent、`control-cli`/`control-ui`、`create-skill` 等引用改为各家各自可行的替代（浏览器自动化、`skill-creator`、Agent Skills 格式）；子代理工具名按 WorkBuddy `Agent` / ZCode 与 Qoder `Task` / Codex `spawn_agent` 区分；会话记录路径补上 Codex 的 `~/.codex/sessions/`（按日期归档，靠 `session_meta.cwd` 定位工作区）。
+另有七个技能同样迁移自 pstack（同作者，MIT），作为独立技能收编，解开对 pstack 其它技能的硬依赖并把跨引用改写指向本仓库内部技能与 `principles`：`arena`（多候选竞技嫁接）、`swarm`（并行扇出覆盖）、`sharpen`（深化任务重写提示词）、`interrogate`（多模型对抗审查）、`reflect`（复盘沉淀）、`show-me-your-work`（决策留痕）、`route`（总路由元技能，原 poteto-mode，自带 scripts/ 工程与 25 个 playbook，跨引用改写指向 dev / loop / go-gate / writing / explain / principles 等）。这批内容原为 pstack 的 Cursor 版，收编时按多客户端重写：各 playbook 中对 `architect`（→ `dev` 设计阶段）、`unslop`/`deslop`/`impeccable`（→ `writing` 的 Unslop / Impeccable 章节）、`principle-*`（→ `principles` 对应条目）的引用已统一改写为本仓库技能；模型选择一律交给宿主自动选型（删掉了 `~/.cursor/rules/pstack-models.mdc` 这类配置文件与 `claude-opus-5-5-xhigh` / `grok-4.7-xhigh-fast` 这类硬编码 slug）；Cursor 专有的 cloud agent、`control-cli`/`control-ui`、`create-skill` 等引用改为各家各自可行的替代（浏览器自动化、`skill-creator`、Agent Skills 格式）；子代理工具名按 WorkBuddy `Agent` / ZCode 与 Qoder `Task` / Codex `spawn_agent` 区分；会话记录路径补上 Codex 的 `~/.codex/sessions/`（按日期归档，靠 `session_meta.cwd` 定位工作区）。
 
 ### Duoasa-skill
 
@@ -514,7 +459,7 @@ git checkout upstream/master -- skills/prd    # 单独取一个，审视后提�
 - 它自带的 `skills/figma-workbench`（40 行 + 17 个 reference）是那 43 个工具的说明书，不是独立方法论。单独挂进来等于让助手去调 43 个不存在的工具——比「悬空技能名」严重得多。
 - 桥接协议本身是干净的（`/connect`、`/poll`、`/result` 的 HTTP 队列），理论上可以包成 MCP server 给三家客户端用，但要自己承担 session/workspace 重映射、`.figma/` 工作目录、companion 打包与全套测试；上游在快速迭代（featureVersion 已到 7），fork 必然漂移。
 
-只吸收了与宿主无关的两块方法，写进 `writing` §4 第 5–6 条：
+只吸收了与宿主无关的两块方法，写进 `design-review` 第 5–6 条：
 
 - **复刻保真档位**——快速草稿 / 均衡复刻 / 精细复刻，开头确认一次，任何档位都必须真看一眼产物，不承诺百分比保真
 - **UI 验收六类**（排版 / 间距 / 颜色 / 素材 / 文案 / 交互）+ 单独写明验证边界，未验的不并进「通过」

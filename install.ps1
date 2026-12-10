@@ -127,7 +127,9 @@ if ($Target.Count -eq 0) {
     }
 }
 
-$skills = Get-ChildItem -LiteralPath $SrcDir -Directory
+# 只认含 SKILL.md 的目录：skills/shared/ 是不可触发的参考资料，不挂载
+$skills = Get-ChildItem -LiteralPath $SrcDir -Directory |
+          Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') }
 $retiredNames = Get-RetiredNames
 
 # ------------------------------------------------------------------ Check

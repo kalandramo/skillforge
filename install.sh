@@ -23,6 +23,12 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="$REPO/skills"
 RETIRED="$REPO/retired.txt"
+# 技能数量的唯一真相源。新增或移除 skills/*/ 时同步改这里与 README 顶部，
+# 一致性由 scripts/check-consistency.sh 校验；不要让用户数 [link] 行判断安装成功。
+# 这是「安装总数」，含参考型技能（principles / parallel-dispatch，user-invocable:
+# false，不占触发预算但必须安装，否则按名引用断链）。可触发数由
+# check-consistency.sh 单独报告。
+EXPECTED_SKILLS=24
 MODE="link"
 ACTION="install"
 PRUNE=0
@@ -103,10 +109,29 @@ fi
 # ---------------------------------------------------------------- check
 if [ "$ACTION" = "check" ]; then
   drift=0
+  # 数量口径：先报仓库实际技能数，避免用户靠数 [link] 行误判安装结果。
+  # 安装总数包含参考型技能（user-invocable: false），可触发数另行报告。
+  skill_count=0
+  invocable_count=0
+  for src in "$SRC_DIR"/*/; do
+    # 只认含 SKILL.md 的目录：skills/shared/ 是不可触发的参考资料，不挂载
+    [ -f "$src/SKILL.md" ] || continue
+    skill_count=$((skill_count + 1))
+    grep -q '^user-invocable:[[:space:]]*true' "$src/SKILL.md" && invocable_count=$((invocable_count + 1))
+  done
+  printf '仓库技能数: 安装 %s（期望 %s），其中可触发 %s\n' \
+    "$skill_count" "$EXPECTED_SKILLS" "$invocable_count"
+  if [ "$skill_count" -eq "$EXPECTED_SKILLS" ]; then
+    echo "  [ ok ]  数量一致"
+  else
+    echo "  [FAIL]  数量不一致：改 install.sh 的 EXPECTED_SKILLS 并同步 README" >&2
+    drift=1
+  fi
   for target in "${TARGETS[@]}"; do
     echo "==> $target"
     [ -d "$target" ] || { echo "  （目录不存在，运行不带 --check 的 install.sh 创建并挂载）"; drift=1; continue; }
     for src in "$SRC_DIR"/*/; do
+      [ -f "$src/SKILL.md" ] || continue   # shared/ 等参考目录不挂载
       name="$(basename "${src%/}")"
       dst="$target/$name"
       if [ -L "$dst" ]; then
@@ -141,7 +166,27 @@ if [ "$ACTION" = "check" ]; then
 $(retired_names)
 RETIRED_EOF
   done
-  [ "$drift" -eq 0 ] && echo && echo "全部已同步" || { echo; echo "存在未同步项，运行不带 --check 的 install.sh 同步"; exit 1; }
+
+  # 外部依赖探测：这些技能装了但宿主没配依赖时永远不可用，别让用户到调用时才发现
+  echo
+  echo "外部依赖："
+  if grep -q 'TYPESAFE_API_KEY' "$REPO/skills/jev-judgment/SKILL.md" 2>/dev/null; then
+    if [ -n "${TYPESAFE_API_KEY:-}" ] || [ -n "${TYPE_SAFE_API_KEY:-}" ]; then
+      echo "  [ ok ]  jev-judgment — TYPESAFE_API_KEY 已设置（仍需宿主配置 jev MCP）"
+    else
+      echo "  [warn]  jev-judgment — 未检测到 TYPESAFE_API_KEY；未配 jev MCP + key 时该技能不可用"
+    fi
+  fi
+  if [ -f "$REPO/skills/statechart/scripts/statechart" ]; then
+    if command -v node >/dev/null 2>&1; then
+      echo "  [ ok ]  statechart — node 可用；首次运行仍需联网装 TLC + Java（mise）"
+    else
+      echo "  [warn]  statechart — 未检测到 node；该技能需 Node + 联网，首次调用会失败"
+    fi
+  fi
+  echo
+
+  [ "$drift" -eq 0 ] && echo "全部已同步" || { echo "存在未同步项，运行不带 --check 的 install.sh 同步"; exit 1; }
   exit 0
 fi
 
@@ -190,6 +235,7 @@ RETIRED_EOF
   fi
 
   for src in "$SRC_DIR"/*/; do
+    [ -f "$src/SKILL.md" ] || continue   # shared/ 等参考目录不挂载
     src="${src%/}"
     name="$(basename "$src")"
     dst="$target/$name"
