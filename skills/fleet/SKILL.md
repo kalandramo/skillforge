@@ -38,11 +38,11 @@ dev 一次只做一条需求，且拒绝在脏树上开始。两个需求共享�
 
 `.skillforge/` 不入库。不要把这些塞进任何一棵 worktree 的 `.dev/`：那是单棵树的 dev 状态，fleet 需要跨树的全局视角。
 
-`status` 取值只有六个：`pending` / `running` / `done` / `failed` / `stalled` / `skipped`。由编排层用 `fleet.sh set` 回填，不从 `run.json` 猜。
+`status` 取值只有六个：`pending` / `running` / `done` / `failed` / `stalled` / `skipped`。由编排层用 `fleet.sh set` 回填，不从 `run.json` 猜。子代理被轮次上限截断**不新增第七种状态**：按产物验真后仍是 `done`，原因写进 note。
 
 ## 阶段 0：受理校验
 
-六项全部通过才进下一阶段，任一不过就拒绝整批并说明原因。
+八项全部通过才进下一阶段，任一不过就拒绝整批并说明原因。
 
 1. **在仓库内**：`git rev-parse --show-toplevel` 成功。
 2. **Go 模块**：`go.mod` 存在。
@@ -50,6 +50,8 @@ dev 一次只做一条需求，且拒绝在脏树上开始。两个需求共享�
 4. **需求数**：N ≥ 2。
 5. **slug 合法且唯一**：只允许字母、数字、`. _ -`。slug 同时是 worktree 目录名与分支名，定了就不改。
 6. **相互独立**：脚本判不了，只能你判。
+7. **共享台账预判**：`fleet.sh shared` 列出仓库里的台账候选（`docs/`、`CHANGELOG*`、`README*`、`go.mod`、`Taskfile.yml`、`.github/workflows/`）。两个需求都会动同一个，就在 `init` 时用 `--shared` 登记成**已知冲突点**，并在 brief 里写死解冲突规则。
+8. **编排目录隔离**：`.gitignore` 必须含 `.skillforge/`（`init` 自检）。目标仓库若有全仓遍历类判据（archgate 那种 WalkDir 扫全仓），受理时就提醒把 `.skillforge/` 加进它的跳过名单——worktree 是整份仓库副本，不跳会被数两遍、报成多处违规，而这是本机编排产物、不属交付面。
 
 ### 独立性怎么判
 
@@ -58,6 +60,7 @@ dev 一次只做一条需求，且拒绝在脏树上开始。两个需求共享�
 3. 逐对求交集。交集非空就列出来，让用户二选一：
    - 改串行，先 A 后 B，各自用 dev；
    - 确认是同一批文件的不同区域，风险自负。
+4. **代码零交集不等于能合**。三枝代码可以互不重叠，但都要在 `docs/已知缺陷.md` 里删掉自己那一节，合并时照样撞。台账/清单/CI 配置这类文件在受理阶段就预判成已知冲突点，别等合并时才发现——那时两枝都已完成，只能人工裁决。
 
 不要把"看起来不一样"当成独立。同一张表的两个字段、同一个 handler 的两条路由，都算重叠。worktree 隔离后，B 拿不到 A 的未合并代码，重叠部分必然在合并时撞车。
 
@@ -68,12 +71,15 @@ dev 一次只做一条需求，且拒绝在脏树上开始。两个需求共享�
 ## 阶段 1：建树
 
 ```bash
-bash <skills_root>/fleet/scripts/fleet.sh init --concurrency 2 <slug>...
+bash <skills_root>/fleet/scripts/fleet.sh init --concurrency 2 --shared docs/已知缺陷.md <slug>...
 ```
+
+`--root` 可省：cwd 落在某棵 worktree 里时，脚本认得出这是链接工作树（git-dir ≠ common-dir）并自动换回主工作树，只在 stderr 提示一句。别在 worktree 里手拼相对路径去凑批次目录。
 
 `init` 负责：
 
 - 复核阶段 0 的仓库、脏树、go.mod、slug 唯一性；
+- `--shared` 登记的台账路径写进 `batch.conf` 的 `SHARED_FILES`，`cleanup` 据此把交集分成"预期冲突"而不是"漏判"；
 - 并发度默认 2，上限 `min(4, 核数/2)`，超了自动压回并提示；
 - 幂等：worktree 已存在就复用，分支已存在就挂现有分支，**绝不 reset**；
 - 新建失败的，只回滚本次新建的那些，不碰别人的树；
@@ -96,6 +102,8 @@ bash <skills_root>/fleet/scripts/fleet.sh init --concurrency 2 <slug>...
 > 按 dev 技能走完整流程。调用 gate.sh 跑 bench 时必须前置环境变量
 > `BENCH_LOCK=<锁路径>`，多个 worktree 同时 bench 会让 ns/op 虚高。
 >
+> 共享台账 `<已登记路径>`：只删/只改你这一节，不要动别的节，也不要重排顺序。
+>
 > 完成后回报：`.dev/REPORT.md` 的路径、验收逐条结果、指标值、未解决问题。
 
 dev 完全不需要知道自己被 fleet 调度。不要在 brief 里让子代理读 fleet 的 SKILL.md，也不要让它改 fleet 的状态文件。
@@ -116,9 +124,11 @@ BENCH_LOCK=<锁路径> bash <skills_root>/go-gate/scripts/gate.sh --bench=...
 
 ## 阶段 4：监控与失败隔离
 
-- 子代理返回后读它 worktree 里的 `.dev/REPORT.md`，**不读聊天摘要**。摘要会说"完成了"，报告里有验收逐条结果和指标。
+- **先看产物，再谈摘要**：`fleet.sh verify` 给出每棵树的提交数、改动文件数、报告有无、验收集计，并按产物给判定建议。判定顺序固定为「worktree 产物 → `.dev/REPORT.md` 逐条 → 聊天摘要（只作线索）」。
+- **子代理撞轮次上限不是失败**。上限截断发生在提交之后时，产物是完整的，只是聊天摘要剩半句。此时 `verify` 会报「产物齐（可判 done）」，按 done 回填并在 note 写「摘要被截断，按产物判定」，不要重启——重启等于把已完成的 100+ 轮再烧一遍。
+- 子代理返回后读它 worktree 里的 `.dev/REPORT.md`，**不读聊天摘要做结论**。摘要会说"完成了"，报告里有验收逐条结果和指标。
 - 每次状态变化都回填：`fleet.sh set <slug> running|done|failed|stalled "一句话原因"`。
-- **卡死判定**：连续 20 分钟没有新 round commit（`git -C <wt> log -1 --format=%ct` 不变），且 `.dev/` 无新写入，判 `stalled`，中断该子代理。
+- **卡死判定**：连续 20 分钟没有新 round commit（`git -C <wt> log -1 --format=%ct` 不变），且 `.dev/` 无新写入，判 `stalled`，中断该子代理。已经有产物但摘要被截断的，不在此列。
 - **重启用新子代理**，不 resume。中断链的 resume 会丢指令。同一需求最多重启 1 次，第二次失败就标 `failed` 并继续别的。
 - 单个需求失败不停止整批。其余继续跑，汇总时标注。
 
@@ -137,11 +147,22 @@ BENCH_LOCK=<锁路径> bash <skills_root>/go-gate/scripts/gate.sh --bench=...
 1. 改动文件交集小的先合，冲突面小；
 2. 用户给了优先级就按优先级。
 
+交集面看 `cleanup` 的四档输出，别一律当冲突：
+
+| 标记 | 含义 | 处置 |
+|---|---|---|
+| `[!!]` 独占文件交集 | 受理阶段没预判到，两枝改了同一文件 | 逐条裁决：真冲突就分 PR 串行；同文件不同行在审阅里说明 |
+| `[=]` 已登记共享台账 | `init --shared` 登记过 | 按 brief 里的规则解（如两边删除都保留），合完 grep 核对残留 |
+| `[~]` 疑似台账未登记 | 命中内置台账模式但没登记 | 先定解冲突规则再合，下次受理补 `--shared` |
+| `[ i ]` 同目录文件不同 | git 按文件合并 | 不处理，只是提示 |
+
+目录级交集是提示不是冲突：同一 `scripts/` 下各加一个文件，git 按文件合并就行。真冲突只发生在同一文件。`.dev/` 与 `.skillforge/` 不参与交集计算——那是编排产物，各树本来就各写各的。
+
 **明确不做**：不自动 merge、不 rebase、不 push、不建 PR。多个 `dev/*` 分支的合并顺序与冲突处理是人的决定，fleet 只给建议。
 
 ## 阶段 6：收尾
 
-1. 写 `.skillforge/fleet/<batch>/fleet.md`：汇总表、每个需求的判定与未解决问题、合并顺序建议、本次的调度层踩坑。
+1. 写 `.skillforge/fleet/<batch>/fleet.md`：汇总表、每个需求的判定与未解决问题、合并顺序建议、**已登记共享台账及解冲突规则**、本次的调度层踩坑。
 2. 列出清理命令，不执行：
 
 ```bash
@@ -161,17 +182,23 @@ bash <skills_root>/fleet/scripts/fleet.sh cleanup --all           # 删所有可
 | 主工作树不干净 | 停止，要求 stash 或提交。不在脏树上建树 |
 | 缺 `go.mod` | 拒绝整批，说明 TS/JS 未验证 |
 | 需求间文件重叠 | 列出重叠路径，要求改串行或确认风险 |
+| 两枝都要改同一台账文件 | 受理阶段就 `--shared` 登记 + brief 写死解冲突规则，不要留到合并 |
 | worktree 路径已被占用 | `init` 报错并回滚本次新建的，不碰别人的树 |
 | 分支已存在且被别处 checkout | `init` 报错，让用户先处理那个 worktree |
 | 等 bench 锁超时 | 该需求 bench FAIL，其余继续。不要提高并发度硬扛 |
-| 子代理中断 | 标 `stalled`，新起子代理重启 1 次 |
+| 子代理撞轮次上限（提交之后被截断） | `verify` 验产物；提交与报告齐判 `done`，不重启 |
+| 子代理中断（无产物） | 标 `stalled`，新起子代理重启 1 次 |
 | 需求失败 | 隔离，其余继续，汇总标注 |
+| 全仓扫描判据报出多份副本 | `.skillforge/` 加进该判据的跳过名单（与 node_modules 同档），单独提交，不并进 merge commit |
 | 合并冲突 | 不自动解，给顺序建议，交给人 |
 
 ## 反模式
 
 - 让多个 worktree 同时 bench，或 prompt 里漏写 `BENCH_LOCK`。
 - 需求之间有依赖还并行；或把"同一张表的两个字段"当成独立需求。
+- 只按代码文件判独立：三枝代码零交集，但都要改 `docs/已知缺陷.md`，合并照样撞。
+- 把子代理的聊天摘要被截断当失败重启，重烧一遍已完成的轮次。
+- 目标仓库有全仓遍历判据，却没把 `.skillforge/` 加进跳过名单，让同一段代码被报三遍。
 - 自动 merge、push、删 worktree。
 - 用 fleet 跑单需求。
 - 把 TS/JS 项目塞进来。

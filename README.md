@@ -175,7 +175,9 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 建树与状态查询也可以直接用脚本：
 
 ```bash
-bash skills/fleet/scripts/fleet.sh init order-list rate-limit   # 建树 + 写批次
+bash skills/fleet/scripts/fleet.sh shared                       # 列共享台账候选（受理阶段用）
+bash skills/fleet/scripts/fleet.sh init --shared docs/已知缺陷.md order-list rate-limit  # 建树 + 写批次
+bash skills/fleet/scripts/fleet.sh verify                       # 按产物验真（截断≠失败）
 bash skills/fleet/scripts/fleet.sh status                       # 看进度
 bash skills/fleet/scripts/fleet.sh cleanup                      # 只盘点，不删
 ```
