@@ -92,7 +92,7 @@ resolve_root() {
     main_wt=$(main_worktree "$ROOT")
     if [ -n "$main_wt" ] && [ -d "$main_wt" ]; then
       main_wt=$(cd "$main_wt" && pwd -P)
-      echo "fleet: 当前位于 worktree（$ROOT），改用主工作树 $main_wt" >&2
+      echo "fleet: 当前位于 worktree（${ROOT}），改用主工作树 $main_wt" >&2
       ROOT="$main_wt"
     fi
   fi
@@ -197,7 +197,7 @@ $dirty"
   case "$CONC" in *[!0-9]*|"") die 1 "--concurrency 需为正整数" ;; esac
   [ "$CONC" -ge 1 ] || die 1 "--concurrency 需 >= 1"
   cap=$(nproc_cap)
-  [ "$CONC" -le "$cap" ] || { echo "fleet: 并发压到上限 $cap（本机核数的一半）" >&2; CONC=$cap; }
+  [ "$CONC" -le "$cap" ] || { echo "fleet: 并发压到上限 ${cap}（本机核数的一半）" >&2; CONC=$cap; }
 
   batch="$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$FLEET_DIR/$batch" || die 2 "无法创建 $FLEET_DIR/$batch"
@@ -210,7 +210,7 @@ $dirty"
       note="复用已有 worktree"
     elif git -C "$ROOT" show-ref --verify --quiet "refs/heads/$br"; then
       git -C "$ROOT" worktree add "$wt" "$br" >/dev/null 2>&1 \
-        || { rollback_new "$created"; die 1 "建树失败: $wt（分支 $br 已存在，可能被别处占用）"; }
+        || { rollback_new "$created"; die 1 "建树失败: ${wt}（分支 $br 已存在，可能被别处占用）"; }
       note="复用已有分支"
       created="$created $wt"
     else
@@ -238,7 +238,7 @@ $dirty"
   echo "=== fleet init ==="
   echo "批次:   $batch"
   echo "基线:   $BASE@$base_rev"
-  echo "并发:   $CONC（上限 $(nproc_cap)）"
+  echo "并发:   ${CONC}（上限 $(nproc_cap)）"
   echo "bench 锁: $(lock_path)"
   echo
   printf '%-22s %-14s %s\n' "slug" "分支" "worktree"
@@ -284,7 +284,7 @@ cmd_status() {
     return 0
   fi
 
-  echo "=== fleet status · 批次 $BATCH（基线 $BASE_BRANCH@$BASE_REV）==="
+  echo "=== fleet status · 批次 ${BATCH}（基线 $BASE_BRANCH@${BASE_REV}）==="
   printf '%-22s %-9s %-10s %-7s %s\n' "slug" "状态" "phase" "验收" "报告"
   while IFS=$'\t' read -r slug br wt st note; do
     [ "$slug" = "slug" ] && continue
@@ -370,7 +370,7 @@ cmd_verify() {
         "$([ "$report" = "yes" ] && echo true || echo false)" "${dn:-0}" "${tot:-0}" "$hint"
     else
       if [ "$header" -eq 1 ]; then
-        echo "=== fleet verify · 批次 $BATCH（基线 $BASE_BRANCH@$BASE_REV）==="
+        echo "=== fleet verify · 批次 ${BATCH}（基线 $BASE_BRANCH@${BASE_REV}）==="
         printf '%-22s %-9s %-6s %-9s %-5s %s\n' "slug" "状态" "提交" "改动文件" "报告" "产物判定"
         header=0
       fi
@@ -432,7 +432,7 @@ cmd_set() {  # 回填某个需求的状态，供 status 汇总
   local slug="${SLUGS[0]}" st="${SLUGS[1]}" note="${SLUGS[2]:-}"
   case "$st" in
     pending|running|done|failed|stalled|skipped) ;;
-    *) die 1 "status 非法: $st（pending | running | done | failed | stalled | skipped）" ;;
+    *) die 1 "status 非法: ${st}（pending | running | done | failed | stalled | skipped）" ;;
   esac
   local ts="$BATCH_DIR/fleet.tsv" tmp="$BATCH_DIR/fleet.tsv.tmp" hit=0
   while IFS=$'\t' read -r s br wt cur n; do
@@ -444,7 +444,7 @@ cmd_set() {  # 回填某个需求的状态，供 status 汇总
     fi
   done < "$ts" > "$tmp" && mv "$tmp" "$ts"
   [ "$hit" -eq 1 ] || die 1 "批次里没有 slug: $slug"
-  echo "$slug -> $st${note:+（$note）}"
+  echo "$slug -> $st${note:+（${note}）}"
 }
 
 # ---------- cleanup ----------
@@ -596,13 +596,13 @@ cmd_cleanup() {
       [ -d "$wt" ] || continue
       dirty=$(git -C "$wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
       if [ "$dirty" -gt 0 ] && [ "$FORCE" -ne 1 ]; then
-        echo "跳过 $slug：$dirty 个未提交改动（确认要丢再带 --force）"
+        echo "跳过 ${slug}：$dirty 个未提交改动（确认要丢再带 --force）"
         continue
       fi
       if git -C "$ROOT" worktree remove --force "$wt" >/dev/null 2>&1; then
-        echo "已移除 $slug -> $wt（分支 $br 保留）"
+        echo "已移除 $slug -> ${wt}（分支 $br 保留）"
       else
-        echo "移除失败 $slug：$wt 被占用或有进程在工作目录内"
+        echo "移除失败 ${slug}：$wt 被占用或有进程在工作目录内"
       fi
     done < "$ts"
   done
@@ -647,5 +647,5 @@ case "$CMD" in
   shared) cmd_shared ;;
   cleanup) cmd_cleanup ;;
   -h|--help|help) usage ;;
-  *) die 2 "未知子命令: $CMD（init | status | verify | set | shared | cleanup）" ;;
+  *) die 2 "未知子命令: ${CMD}（init | status | verify | set | shared | cleanup）" ;;
 esac
