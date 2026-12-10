@@ -144,16 +144,16 @@ check_kind() {
     checked=$((checked + 1))
     # routes 归一化：大小写不敏感的方法名 + 路径；errors/fields 精确匹配
     if [ "$kind" = "routes" ]; then
-      if printf '%s\n' "$actual" | grep -qiF -- "$line"; then :; else
+      if grep -qiF -- "$line" <<<"$actual"; then :; else
         missing="$missing\n  [$kind] $line"; fail=1
       fi
     else
       # 字段名大小写不敏感：Go 导出字段是 ID，设计文档常写 id；其余保持精确
       if [ "$kind" = "fields" ]; then
-        if printf '%s\n' "$actual" | grep -qiF -- "$line"; then :; else
+        if grep -qiF -- "$line" <<<"$actual"; then :; else
           missing="$missing\n  [$kind] $line"; fail=1
         fi
-      elif printf '%s\n' "$actual" | grep -qF -- "$line"; then :; else
+      elif grep -qF -- "$line" <<<"$actual"; then :; else
         missing="$missing\n  [$kind] $line"; fail=1
       fi
     fi
