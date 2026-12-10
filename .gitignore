@@ -3,3 +3,7 @@
 .dev/
 __pycache__/
 .workbuddy/
+.skillforge/
+# parity-test 在仓库内建相对路径的临时用例目录（两侧都要能解析），被打断时
+# 不能让它污染 git status
+.tmp-parity-*/

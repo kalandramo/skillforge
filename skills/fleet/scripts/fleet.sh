@@ -17,9 +17,9 @@
 # status 取值：pending | running | done | failed | stalled | skipped
 #
 # 状态文件（不入库）：
-#   .workbuddy/fleet/current              最新批次 ID
-#   .workbuddy/fleet/<batch>/batch.conf   批次参数（shell 变量，可直接 source）
-#   .workbuddy/fleet/<batch>/fleet.tsv    机读清单（slug / branch / worktree / status / note）
+#   .skillforge/fleet/current              最新批次 ID
+#   .skillforge/fleet/<batch>/batch.conf   批次参数（shell 变量，可直接 source）
+#   .skillforge/fleet/<batch>/fleet.tsv    机读清单（slug / branch / worktree / status / note）
 #
 # 退出码：0 = 成功；1 = 校验失败；2 = 环境不可用
 
@@ -62,7 +62,7 @@ resolve_root() {
   [ -d "$ROOT" ] || die 2 "路径不存在: $ROOT"
   ROOT=$(cd "$ROOT" && pwd)
   git -C "$ROOT" rev-parse --show-toplevel >/dev/null 2>&1 || die 2 "不是 git 仓库: $ROOT"
-  FLEET_DIR="$ROOT/.workbuddy/fleet"
+  FLEET_DIR="$ROOT/.skillforge/fleet"
 }
 
 # 主仓库 .git 的绝对路径：worktree 与主树共用同一份，锁天然全局
@@ -137,7 +137,12 @@ cmd_init() {
   [ -f "$ROOT/go.mod" ] || die 1 "不是 Go 模块（缺 go.mod）。fleet 第一版只支持后端 Go，TS/JS 未验证"
 
   local dirty s seen="" cap wt br note created="" batch base_rev
-  dirty=$(git -C "$ROOT" status --porcelain | awk '$2 !~ /^\.workbuddy\//')
+  # 宿主中立路径必须进目标仓库的 .gitignore，否则 fleet 状态文件会污染 git status，
+  # 下一次 init 又会因"工作树不干净"把自己卡住。显式自检，不依赖用户记得配。
+  if ! git -C "$ROOT" check-ignore -q .skillforge/fleet 2>/dev/null; then
+    die 1 "目标仓库未忽略 .skillforge/：在 .gitignore 加一行 .skillforge/ 后重试"
+  fi
+  dirty=$(git -C "$ROOT" status --porcelain | awk '$2 !~ /^\.skillforge\//')
   [ -z "$dirty" ] || die 1 "主工作树不干净，先 stash 或提交：
 $dirty"
 
@@ -165,7 +170,7 @@ $dirty"
   printf 'slug\tbranch\tworktree\tstatus\tnote\n' > "$FLEET_DIR/$batch/fleet.tsv"
 
   for s in "${SLUGS[@]}"; do
-    wt="$ROOT/.workbuddy/worktrees/$s"
+    wt="$ROOT/.skillforge/worktrees/$s"
     br="dev/$s"
     if worktree_has "$wt"; then
       note="复用已有 worktree"
@@ -326,6 +331,51 @@ cmd_cleanup() {
         ;;
     esac
   done < "$ts"
+
+  # 事后独立性检查：各 worktree 完成后才可能知道文件交集（init 时无清单可比）。
+  # 受理时承诺的"仅相互独立需求"此前只校验 slug/重复/base/干净，没有真正查交集。
+  # 这里求两两 diff --name-only 的交集，有交集就在合并建议里标红——不自动处理，
+  # 因为交集可能是合法的同文件不同行，需要人裁决。
+  local_changed="$BATCH_DIR/.changed-files"
+  : > "$local_changed"
+  while IFS=$'\t' read -r slug br wt st note; do
+    [ "$slug" = "slug" ] && continue
+    [ -d "$wt" ] || continue
+    # 用 $BASE..HEAD 的实际提交改动；未提交改动也纳入（cleanup 会保留它们）
+    {
+      git -C "$wt" diff --name-only "$BASE_BRANCH..HEAD" 2>/dev/null
+      git -C "$wt" diff --name-only --cached 2>/dev/null
+      git -C "$wt" diff --name-only 2>/dev/null
+      git -C "$wt" ls-files --others --exclude-standard 2>/dev/null
+    } | sed "s|^|$slug\t|" >> "$local_changed"
+  done < "$ts"
+
+  local overlaps
+  overlaps="$(
+    awk -F'\t' '
+      NF>=2 {
+        file=$2
+        dir=file; sub(/\/[^\/]*$/,"",dir)
+        # 根级文件没有"所在目录"可言：若把它们的 dir 一律当作 ".", 两个需求各改
+        # 一个不同的根文件（README.md 与 go.mod）就会被报成"同目录交集"，纯噪声。
+        n = split("file:" file, keys, " ")
+        if (dir != file) { keys[2] = "dir:" dir; n = 2 }
+        for (i=1; i<=n; i++) {
+          key=keys[i]
+          if (!(key in seen)) seen[key]=$1
+          else if (seen[key]!=$1) print seen[key]" ↔ "$1" : "key
+        }
+      }' "$local_changed" | sort -u
+  )"
+  if [ -n "$overlaps" ]; then
+    echo
+    echo "  [!!] 需求间文件交集（fleet 只保证受理时独立，实际改动可能重叠）："
+    printf '%s\n' "$overlaps" | sed 's/^/       /'
+    echo "       合并前逐条裁决：真冲突就分 PR 串行；同文件不同行也需在审阅里说明。"
+  else
+    echo
+    echo "  [ ok ] 各 worktree 改动文件无交集"
+  fi
 
   if [ -z "$todo" ]; then
     echo

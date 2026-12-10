@@ -563,7 +563,42 @@ def do_evidence(root, depth):
     return 0
 
 
-def do_verify(root, config_path):
+def check_tightened_from(root, config_path, baseline_path):
+    """--evidence 写出的契约只能收紧 --init 的推断结果，不能放宽。
+
+    放宽 = 新增 allow 边、删除 forbid 规则、把包从 strict 覆盖范围挪出去。
+    这三条都是"模型自己出题自己答题"最容易放水的方向：把不允许的依赖写进
+    allow 就绿了。收紧（删 allow 边、加 forbid、扩大 strict）一律允许。
+    """
+    cfg = load_config(root, config_path)
+    base = load_config(root, baseline_path)
+    errs = []
+    allow_new = cfg.get("allow", {})
+    allow_old = base.get("allow", {})
+    for src, deps in allow_new.items():
+        old = set(allow_old.get(src, []))
+        added = [d for d in deps if d not in old]
+        if added:
+            errs.append("allow.%s 新增了基线里没有的依赖边: %s（--evidence 只能收紧，不能放宽）"
+                        % (src, ", ".join(added)))
+    # forbid 是 dict 列表，不能直接放进 set；用稳定序列化后的字符串比较
+    def forbid_keys(cfg):
+        return set(json.dumps(r, sort_keys=True, ensure_ascii=False)
+                   for r in cfg.get("forbid", []))
+    removed = forbid_keys(base) - forbid_keys(cfg)
+    if removed:
+        errs.append("删除了基线里的 forbid 规则: %s（只能加不能删）"
+                    % ", ".join(sorted(removed)))
+    strict_new = set(cfg.get("strict", {}).get("require_layer_under", []))
+    strict_old = set(base.get("strict", {}).get("require_layer_under", []))
+    shrunk = strict_old - strict_new
+    if shrunk:
+        errs.append("strict.require_layer_under 缩小了基线覆盖范围: %s（只能扩不能缩）"
+                    % ", ".join(sorted(shrunk)))
+    return errs
+
+
+def do_verify(root, config_path, tightened_from=None):
     """契约自检：写在契约里但永不触发的规则、漏归层的包、多命中，都要在这里暴露。"""
     mod = module_path(root)
     cfg = load_config(root, config_path)
@@ -625,8 +660,15 @@ def do_verify(root, config_path):
         if not any(in_prefix(p, prefix) for p in live):
             errors.append("strict.require_layer_under 的 %s 下没有任何包（路径写错）" % prefix)
 
+    if tightened_from:
+        tighten_errs = check_tightened_from(root, config_path, tightened_from)
+        for msg in tighten_errs:
+            errors.append(msg)
+
     total = len(live) or 1
     print("check-arch --verify：%s（模块 %s）" % (config_path, mod or "?"))
+    if tightened_from:
+        print("  相对基线 %s：只接受收紧（删 allow 边 / 加 forbid / 扩 strict）" % tightened_from)
     print("  层覆盖：%d/%d 层有包；%d/%d 个包已归层（%d%%）"
           % (len(covered), len(layers), len(live) - len(uncovered), len(live),
              round(100.0 * (len(live) - len(uncovered)) / total)))
@@ -998,6 +1040,10 @@ def main():
     ap.add_argument("--depth", type=int, default=2, help="配合 --evidence：按逻辑路径前 N 段聚合（默认 2）")
     ap.add_argument("--verify", action="store_true",
                     help="契约自检：前缀是否匹配到包、包是否都归层、多命中、forbid 是否永不触发")
+    ap.add_argument("--tightened-from", default=None, metavar="FILE",
+                    help="配合 --verify：--evidence 写出的契约只允许相对该基线收紧。"
+                         "新增 allow 边 / 删除 forbid / 缩小 strict 都判 FAIL，"
+                         "堵住模型自己出题自己答题时把不允许的依赖写进 allow 放水")
     ap.add_argument("--blind-spots", action="store_true",
                     help="契约覆盖度：改动包中哪些不在契约的 source 集合里（第二种假判据）")
     ap.add_argument("--governed", default="@config",
@@ -1021,8 +1067,12 @@ def main():
         if args.depth < 1 or args.depth > 3:
             die("--depth 只能是 1、2、3")
         return do_evidence(root, args.depth)
+    # 静默失效比不设防更坏：带了收紧基线却没走 --verify，等于这道闸门从未执行。
+    if args.tightened_from and not args.verify:
+        die("--tightened-from 只能配合 --verify 使用；单独给出不会执行任何收紧校验"
+            "（漏写 --verify 时它会被静默忽略，正是要避免的情形）")
     if args.verify:
-        return do_verify(root, args.config)
+        return do_verify(root, args.config, args.tightened_from)
     if args.blind_spots:
         return do_blind_spots(root, args.config, args.governed, args.exclude,
                               args.changed_only and not args.all, args.base)

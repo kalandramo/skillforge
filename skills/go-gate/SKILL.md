@@ -1,7 +1,7 @@
 ---
 name: go-gate
 display_name: "Go 质量门禁（Go Gate）"
-description: "Go 项目的确定性质量门禁：mod_guard、build、vet、arch（分层依赖，读 .arch.json）、构建标签门禁（注册表+编译矩阵）、test、race、lint（只查基线后新增问题）与 bench（多次取中位数），输出 JSON 与退出码。当用户说「跑门禁」「Go 质量检查」「验证这个 Go 改动」「bench 对比」「性能有没有变差」「检查分层依赖」「架构有没有被改坏」时使用。非 Go 项目不适用。"
+description: "Go 项目的确定性质量门禁：mod_guard、build、vet、arch（读 .arch.json）、构建标签门禁（注册表+编译矩阵）、test、race、lint（只查新增问题）与 bench（多次取中位数），输出 JSON 与退出码。当用户说「跑门禁」「Go 质量检查」「验证这个 Go 改动」「bench 对比」「性能有没有变差」「检查分层依赖」「架构有没有被改坏」时使用。非 Go 项目不适用。"
 user-invocable: true
 ---
 

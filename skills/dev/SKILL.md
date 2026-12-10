@@ -31,7 +31,7 @@ dev（本技能，内层循环）
   │                   └─ stop_after=slicing：产出落盘即停，进阶段 7
   ├─ 阶段3 实现     → 先看层表再动手；modern-go 索引（仅 .go）；typescript 纪律（仅 .ts/.tsx）；
   │                   modern-web-guidance 按需检索（UI / CSS / 客户端 JS，非 typescript 替代品）
-  ├─ 阶段4 门禁     → go-gate（含 arch 分层判定）/ ts-gate，按改动语言择一，是验证与指标的唯一来源
+  ├─ 阶段4 门禁     → gate-all 分发器按本轮改动文件并集触发 go-gate / ts-gate（都改就都跑），是验证与指标的唯一来源
   ├─ 阶段5 审阅     → 独立子代理读 diff + 契约 + 覆盖结论；越界（arch_drift）blocking，同层横向依赖（intra_layer）需用户裁决
   ├─ 阶段6 判定     → loop（epsilon 比较、keep/revert、停止条件）
   └─ 阶段7 收尾     → 对账设计文档与全局契约；默认停在分支，用户明确要求时才推送或开 PR
@@ -62,7 +62,7 @@ dev（本技能，内层循环）
 | `modern-go` | 阶段 3，且本轮改动含 `.go` 文件 | 只读索引（30–46 行） | `modern_index.sh --root <repo>`；命中后 `--section <起始行>` 抽那一节（约 30 行） |
 | `modern-web-guidance` | 阶段 3，且本轮是 UI / CSS / 客户端 JS 任务 | 只取命中的指南 | 按其 SKILL.md 用 `search` → `retrieve`；零命中复述一次 query 再降级；宿主不可用则告警继续 |
 | `refactor` | 阶段 5，且审阅提出结构性 blocking | 只读对应手法一节 | `grep -n '^### ' refactor/SKILL.md` 定位，再按行号抽节 |
-| `smell` | 阶段 0.5（存量改造，或 `arch` 报警后局部诊断）；或阶段 7 收尾体检 | 全量，但**每需求最多 1 次** | 一次读完，产出报告后即卸载，不留在后续轮次的上下文中 |
+| `smell` | 阶段 0.5（存量改造，或 `arch` 报警后局部诊断）；或阶段 7 收尾体检 | **按节索引**，每需求最多 1 次 | 先跑 `bash <skills_root>/smell/scripts/smell_index.sh` 看章节表，只对命中的坏味道类别抽正文；不再全量读入 750 行 |
 | 本技能 `references/arch-contract.md` | 阶段 0a，且需要认领/生成契约 | 全量一次 | 读完即卸载；硬约束在 0a 正文，两处冲突以正文为准 |
 | 本技能 `references/design-doc.md` | 阶段 1，且判定不跳过设计 | 全量一次 + 写完回读闸门 | 读完即卸载；硬约束在 1b 正文，两处冲突以正文为准 |
 | 本技能 `references/windows-native.md` | 阶段 4/6，且 `$win -and -not $hasBash` | 全量一次 | 读完即卸载；判据在阶段 4/6 正文，两处冲突以正文为准 |
@@ -188,7 +188,12 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 
 每个功能只产出**一份**合并设计文档，存 `tasks/<中文功能名>-设计.md`，写入 `run.json.doc_path`——阶段 7 的文档同步据此对账，无需再猜路径。不拆成 prd/spec/design 三份——一份就够看清功能全流程。文档内部用三个独立章节隔开，**严禁部分之间内容交叉**：第一部分管"做什么"，第二部分管"为什么选这条"，第三部分管"怎么建"。
 
-**文档标题与文件名（强制中文）**：首个一级标题必须是本次功能的**中文名**，格式 `# <中文功能名>`，例如 `# 登录接口限流`；各大部分用中文二级标题（`## 一、产品需求` / `## 二、设计取舍` / `## 三、实现契约`）。文件名格式 `tasks/<中文功能名>-设计.md`，其中 `<中文功能名>` 与一级标题**完全一致**（例：`# 登录接口限流` → `tasks/登录接口限流-设计.md`）。不允许英文标题、英文文件名、英文 slug 或"设计文档""Design Doc"这类无信息量的占位名。
+**文档标题与文件名（语言由项目级配置决定，默认中文）**：先读项目根的 `AGENTS.md`，若其中声明了 `doc_lang: en`（或 `doc_lang: zh`），按该配置决定命名；没有声明时按默认的中文规则：
+
+- 中文模式（默认）：首个一级标题用**中文名**（`# 登录接口限流`），各大部分用中文二级标题（`## 一、产品需求` / `## 二、设计取舍` / `## 三、实现契约`），文件名 `tasks/<中文功能名>-设计.md`，标题与文件名主体**完全一致**。
+- 英文模式（`doc_lang: en`）：一级标题仍用中文（保持可读性），文件名可用英文 slug（`tasks/rate-limiter-design.md`），各大部分标题可用英文（`## 1. Product Requirements` …）。仅在 `AGENTS.md` 显式声明时启用，不因为仓库里既有英文历史文档就自行推断为英文模式。
+
+两种模式都禁止"设计文档""Design Doc"这类无信息量的占位名。`doc_lang` 是项目级事实，写进 `AGENTS.md` 一次即可，不在每条需求里重复声明。
 
 **既有文档不构成命名模板**：仓库里已有的英文文档（`tasks/*-design.md` 等）是历史资产，保留原名、不批量重命名；但它们**不构成新文档的命名依据**。看到既有英文文件名时不得据此推断"本仓库用英文命名"，新文档一律按上一条的中文格式命名。`doc_path` 指向旧文档时按用户指定路径照常对账，不因它是英文名就报错或改名。把旧文档当模板生成英文新文档，视为违反本规则。
 
@@ -274,7 +279,7 @@ bash "$LOOP" baseline "${BASELINE:-NA}"   # 数值或 NA；无 benchmark 的项�
 | 风格闸门 | `writing` §3 | 去 AI 味（Impeccable，`npx impeccable detect`） |
 
 - **动手前检索平台知识**：涉及 UI / CSS / 客户端 JS 逻辑时，按 `modern-web-guidance` 技能 SKILL.md 的当前写法执行 `search` → `retrieve`（命令与 `--skill-version` 参数以该技能文件为准，不在这里硬编码版本）；只取命中的指南，落地后按指南逐条交叉核对。零命中先按其规则复述一次查询再降级，不要把无关指南硬套进来。浏览器支持策略按该技能的判定规则走，用户定义了策略就以用户策略为准。
-- **宿主不可用时降级**：该技能不是 skillforge 的内置技能，宿主可能没有安装，沙箱也可能无网络。取不到指南时在报告里标注"未检索现代 Web 指南，相关知识可能过时"并继续，**不阻断、不自行编造指南内容**——与语言知识边界告警同一口径。
+- **宿主不可用时降级**：该技能不是 skillforge 的内置技能，宿主可能没有安装，沙箱也可能无网络。取不到指南时**在交付回复第一行**写"⚠️ 未检索现代 Web 指南，本轮平台/UI 知识可能过时"，再写其它内容；报告里同样标注。继续，**不阻断、不自行编造指南内容**。提示放第一行是因为放末尾等于没说——用户往往只读开头。
 - **唯一的 `as any` 例外**：`modern-web-guidance` 对新近落地的 HTML 属性在框架类型里建议局部 `{...({ popover: 'hint' } as any)}`，这是让新属性穿透框架类型，不是放宽类型纪律。该断言只允许作用于对应属性展开表达式本身，**不得扩大到整个对象、函数返回值或业务数据**；其余代码继续遵守 `typescript` 的"禁止 `as` 强转 / `unknown` 优于 `any`"。
 - **披露**：`modern-web-guidance` 要求在交付回复末尾输出 `### Modern Web Guidance` 段落（逐条说明应用的 guide id 与规避的坑），照做；同时在 `.dev/REPORT.md` 记一行检索到的 guide id 与结论供审计，不复制整段。
 
@@ -309,14 +314,28 @@ bash <skills_root>/modern-go/scripts/modern_index.sh --section <起始行>
 
 拿不准时读本文件自身的绝对路径，它的上一级目录就是 `<skills_root>`。
 
-| 项目类型 | 命令 |
-|---|---|
-| Go（有 `go.mod`） | `bash <skills_root>/go-gate/scripts/gate.sh --root <repo> --json [--require-arch \| --native-arch <path>] [--metric-line] [--race] [--bench='^BenchmarkX$']`（无原生判定加 `--require-arch`；有原生判定改加 `--native-arch`，两个不要同时给） |
-| TS/JS（有 `package.json`） | `bash <skills_root>/ts-gate/scripts/ts_gate.sh --root <repo> --json [--build]` |
-| 两者都有（monorepo） | 各跑一次；改动所在那侧必须全绿，另一侧若被波及也要跑 |
-| 都没有 | 跳过门禁，并在报告里写明"本项目无可用门禁"——**不得**用模型自评代替 |
+阶段 4 **只调一个入口**：`gate-all.sh` 按本轮改动文件的扩展名并集分发，不再按项目类型"择一"。Go 后端 + TS 前端的单仓库同时改 `.go` 和 `.ts` 时两个门禁都会跑，任一失败即本轮失败。
 
-**Windows 且 PATH 无 bash**：上表的 `bash ...gate.sh` 换成 `references/windows-native.md` 命令表里的 `dev-gate.ps1`，判据逐项对应（build/vet/test/lint + python 架构判定 + bench），不要临时去找 Git Bash / WSL。
+```bash
+bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
+  [--require-arch | --native-arch <path>] [--metric-line] [--metric-name <name>] \
+  [--bench='^BenchmarkX$'] [--race] [--allow-mod-changes] [--build] [--bench-ts]
+```
+
+分发规则（脚本按 `git diff` 的文件名判断，不靠模型选）：`.go` / `go.mod` / `go.sum` → go-gate；`.ts/.tsx/.js/.jsx/.mts/.cts/.mjs/.cjs` → ts-gate；都改就都跑；都不涉及则明写"本轮无门禁覆盖的语言"且**不得**用模型自评代替。`--dry-run` 只报告会调哪个门禁，用于自检。
+
+改动文件**只取 `--root` 范围内的**、按 `--root` 相对路径判定：项目根是仓库子目录时，兄弟目录的改动不算本轮改动。另一条前置条件是 `--root` 下必须有该语言的项目标记（`go.mod` / `package.json`）——只有扩展名、没有标记时不调对应门禁，JSON 里记成 `gates[].skipped:true` 并给出 `reason`（`no_go_mod` / `no_package_json`）。这是刻意的：缺标记时子门禁自己会以环境错 exit 1，把"这个目录里没有该项目"当成"门禁失败"会让无关改动把整轮判红。
+
+| 项目类型 | 行为（无需再手工选择命令） |
+|---|---|
+| Go（有 `go.mod`） | 改了 `.go`/`go.mod`/`go.sum` 自动跑 go-gate：无原生判定加 `--require-arch`，有原生判定改加 `--native-arch <path>`（两个不要同时给） |
+| TS/JS（有 `package.json`） | 改了 `.ts/.tsx/.js/...` 自动跑 ts-gate；`--build` 透传给 ts-gate |
+| 两者都有 / 混合改动 | 两个都跑，任一失败即失败；JSON 的 `ok` 是总判定，`gates[].passed` 是逐门禁结果 |
+| 本轮没碰到上述扩展名 | 跳过门禁，报告写明"本轮无门禁覆盖的语言"——**不得**用模型自评代替 |
+
+要单独跑某个门禁（例如排查某个阶段）仍可直接调 `go-gate/scripts/gate.sh` 或 `ts-gate/scripts/ts_gate.sh`；但 dev 阶段 4 的正式判定一律走分发器，避免又回到"择一"。
+
+**Windows 且 PATH 无 bash**：原生路径**没有** `gate-all` 分发器，按本轮改动扩展名分别调用 `references/windows-native.md` 命令表里的两个入口——Go 用 `dev-gate.ps1`（build / vet / test / lint + python 架构判定 + bench），TS/JS 用 `dev-ts-gate.ps1`（dep_guard / typecheck / lint / test / build）；两者都改就都跑，任一失败即本轮失败，**不得**退回"按项目类型择一"。不要临时去找 Git Bash / WSL。
 
 - `--require-arch` 让"没有契约"变成门禁失败，而不是一句可忽略的 skip——它不是额外要求，只是把 0a 的产出用退出码兜住。项目已有原生架构判定（`origin=native`）时**不要带这个参数**，改带 `--native-arch internal/archgate`（或对应路径），并在 criteria 里直接跑那个原生脚本/测试；带错只会因为"没有 `.arch.json`"报一个与事实相反的红灯。
 - `--native-arch` 只声明"分层由谁判"，让 `arch` 段输出明确的 skip 原因；判定本身仍由调用方跑原生测试/脚本完成，不在门禁内重复实现。原生判定与 `go-gate` 的 `arch` 段**不要同时启用**：两套分层规则并存必然漂移（见 `go-gate` 反模式）。声明原生判定后门禁**一律不读 `.arch.json`**；仓库里若还有历史遗留的契约，会打印 warn 并说明本次不读它——核实后移走或删除，不要留着等下一轮误用。
@@ -388,14 +407,14 @@ LOOP=<skills_root>/loop/scripts/loop.sh
 # 指标名的唯一来源是 .dev/loop.conf：门禁的 METRIC 行和 loop metric 的 --name
 # 必须用同一个名字，否则账本记的名字与实际测的指标会悄悄分叉。
 MN=$(sed -n 's/^[[:space:]]*METRIC_NAME[[:space:]]*=[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}.*/\1/p' .dev/loop.conf | head -1)
-# Go：--metric-line 让门禁在汇总后打印 METRIC <名字>=<值>；无 bench 或名字为空时不打印
-GATE_OUT=$(bash <skills_root>/go-gate/scripts/gate.sh --root <repo> --json --metric-line \
+# gate-all 按改动文件分发；--metric-line 让 go-gate 在汇总后打印 METRIC <名字>=<值>；无 bench 或名字为空时不打印
+GATE_OUT=$(bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json --metric-line \
   --metric-name="$MN" [--bench='^BenchmarkX$'] | tee /dev/stderr)
 METRIC=$(printf '%s\n' "$GATE_OUT" | bash "$LOOP" metric --name="$MN" 2>/dev/null || echo NA)
 V=$(bash "$LOOP" decide "$METRIC" --goal="$GOAL")   # KEEP | REVERT | INVALID | BASELINE
 ```
 
-门禁结论从 `GATE_OUT` 里的 `"ok":true|false` 读——上面管道的最后一段是 `tee`，它的退出码不是门禁的，不能拿来判定。`false` 走上表的 fail 行。
+门禁结论从 `GATE_OUT` 的**最后一行**读（`--json` 时 stdout 只会有可选的 `METRIC` 行 + 这一行 JSON，所以用 `tail -1`）的顶层 `"ok":true|false`（`gates[].passed` 是逐门禁明细，不要读它当总判定；`gates[].skipped` 表示该语言本轮未跑，`reason` 写明原因）——上面管道的最后一段是 `tee`，它的退出码不是门禁的，不能拿来判定。`false` 走上表的 fail 行。
 
 `METRIC=NA` 表示本轮无度量（没跑 bench / 非 Go 项目 / `METRIC_NAME` 为空），此时不得出现"性能提升"结论。`loop metric` 报错要分两种，别一律兜成 NA：报错里写"可用指标: 无"说明本轮确实没有度量，按 NA 继续；报错里列出**别的指标名**（例如要 `ms_per_op`、实际有 `ns_per_op`）说明名字配置漂移了，按 `INVALID` 停止，不许改个名字重试——那会把一个指标的数据安到另一个指标名下。只有门禁与审阅都通过时才调用 `decide`。
 
@@ -515,7 +534,18 @@ arch_drift 与 intra_layer：<各 K 条 → 已修 / 改契约并经用户确认
 - 出现设计文档未覆盖的新模块或新依赖；
 - **全局契约对账**：本次新增/改动的 import 是否越出 `.arch.json` 的 allow 矩阵；是否新建了未定层的包；`.arch.json` 与 `AGENTS.md` 的架构条目是否被改动（改层表 = 方向性变更，必须用户确认）。设计文档只描述"本次需求怎么建"，全局层表描述"这个项目怎么分层"——两者都要对，缺一个就会在下一次需求里重新漂移。
 
-条目数与偏差数必须写入报告，偏差数为 0 也要写。
+**机械对账先于人工对账**：对账对象存在时，先跑结构化契约的机械校验，再写偏差清单：
+
+```bash
+bash <skills_root>/dev/scripts/contract_check.sh --doc "$doc_path" --root <repo> --json
+```
+
+它只核对设计文档「三、实现契约」里的 `contract-routes` / `contract-errors` / `contract-fields` 三个结构化块（格式见 `references/design-doc.md`），从代码提取路由注册、错误码常量、结构体字段做**单向包含**校验：声明的条目在代码里找不到即 `ok=false`、退出码 1；代码里多出的条目不判失败（属历史欠账，写在"未解决"里）。无契约块时输出"对账条目 0"并判通过。
+
+- `ok=false` → 直接把这些条目列入偏差清单（标注"机械对账发现"），**不得**用"模型读代码觉得一致"覆盖脚本结论；先改代码或改契约（改契约属方向性变更，须用户确认），再重跑到绿。
+- `ok=true` → 只覆盖结构化块能表达的条目；其余偏差（业务逻辑、测试映射、全局契约）仍按下面的人工对账逐条核对。
+
+条目数与偏差数必须写入报告，偏差数为 0 也要写；机械校验的条目数与退出码一并写入。
 
 **确认**：呈现偏差清单，一次性询问"是否回写设计文档？"，不逐条问。
 

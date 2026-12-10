@@ -30,10 +30,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# 配置来源：.dev/loop.conf；默认值与 loop.sh 行 75-78、384-390 一致
+# 配置来源：.dev/loop.conf。默认值与 loop.sh 的 cfg_load 及 init 模板一致，
+# 由 scripts/parity-test.sh 对拍保证；不要在此写行号锚点（loop.sh 一改行号就静默漂移）。
 $cfg = @{
   METRIC_DIRECTION    = 'lower'
-  METRIC_EPSILON_PCT  = '0'
+  METRIC_EPSILON_PCT  = '1.0'
   METRIC_TARGET       = ''
   MAX_ITERATIONS      = '5'
   MAX_NO_IMPROVE      = '2'
@@ -175,7 +176,9 @@ switch ($Command) {
 
   'decide' {
     if ($Metric -ne 'NA' -and $Metric -ne 'SKIP' -and -not (Test-IsNumber $Metric)) {
-      Write-Warning "指标 '$Metric' 不是数值。检查 gate 的指标抽取逻辑，不要重试同一条命令。"
+      # 诊断写 stderr，stdout 首行只放 verdict——调用方按首行取判定，
+      # 写 stdout 会让 "INVALID" 被警告文本顶掉（parity-test.sh 覆盖此例）
+      [Console]::Error.WriteLine("指标 '$Metric' 不是数值。检查 gate 的指标抽取逻辑，不要重试同一条命令。")
       Write-Output 'INVALID'
       exit 2
     }

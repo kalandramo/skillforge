@@ -15,7 +15,7 @@ param(
   [string]$BenchPattern = '',
   [string]$MetricName = '',
   [string]$LockDir = '',
-  [int]$LockTimeoutSec = 1800,
+  [int]$LockTimeoutSec = 1200,
   [string]$LogDir = '',
   [switch]$AllowModChanges,
   [switch]$SkipLint,
@@ -92,7 +92,8 @@ if ($BenchPattern) {
   $locked = $false
   try {
     if ($LockDir) {
-      # 与 gate.sh bench_lock_acquire 同源：mkdir 原子锁 + 30 分钟残留回收
+      # 与 gate.sh bench_lock_acquire 同源：mkdir 原子锁 + 30 分钟残留回收；
+      # 默认等锁 1200s 与 gate.sh 的 BENCH_LOCK_TIMEOUT 一致（parity-test.sh 对拍）
       $deadline = (Get-Date).AddSeconds($LockTimeoutSec)
       while (-not $locked -and (Get-Date) -lt $deadline) {
         try {
