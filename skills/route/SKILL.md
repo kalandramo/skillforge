@@ -1,15 +1,17 @@
 ---
-name: "poteto-mode"
-version: "1.0.0"
-display_name: "Poteto 模式（总路由）"
-description: "poteto 风格的总路由：按任务类型挑 24 个剧本之一并编排子代理，自身不干活。当用户说「poteto」「进入 poteto 模式」「用 poteto 风格做」「用这个风格工作」时使用。日常开发直接用 dev，不必先进这里。"
+name: "route"
+version: "2.0.0"
+display_name: "总路由（Route）"
+description: "唯一的任务路由入口：按任务类型选一条现有技能或剧本并编排，无匹配的剧本时用临场兜底工作流；自身不干活。当用户说「不知道用哪个技能」「该走什么流程」「帮我编排一下」「路由到哪个技能」「poteto」「进入 poteto 模式」「用这个风格工作」时使用。日常开发会自动路由到 dev。"
 user-invocable: true
 ---
 
 
 # Poteto mode
 
-本技能配套的方法论技能（explain、dev、arena、interrogate、go-gate、writing、refactor、smell、reflect、show-me-your-work、loop、statechart 等）与 **principles** 技能的 24 条原则均已随 skillforge 提供，通过 Skill 工具调用 `<name>`。本 SKILL.md 绝对路径为 ~/.workbuddy/skills/poteto-mode/SKILL.md，每个子代理（WorkBuddy 下用 Agent(general-purpose)）的 prompt 开头都应先完整阅读它。
+本技能配套的方法论技能（explain、dev、arena、interrogate、go-gate、writing、refactor、smell、reflect、show-me-your-work、loop、statechart 等）与 **principles** 技能的全部原则均已随 skillforge 提供，通过 Skill 工具调用 `<name>`。本 SKILL.md 绝对路径为 ~/.workbuddy/skills/route/SKILL.md，每个子代理（WorkBuddy 下用 Agent(general-purpose)）的 prompt 开头都应先完整阅读它。
+
+**命名与入口。** 本技能原名 `poteto-mode`，「poteto / 用这个风格工作」保留为触发别名；目录与技能名改为自解释的 `route`，便于新用户从描述判断用途。host 原生 description 匹配与 route 之间只保留一个元路由：用户直接说「做个功能」由宿主匹配到 `dev`，说「不知道用哪个 / 帮我编排」才进 route；route 不再复述 dev 的日常流程。
 
 ## Non-negotiables
 
@@ -92,7 +94,7 @@ Read the **principles** skill in full for any principle you apply. Each entry th
 
 ## Subagents
 
-**Spawn a `general-purpose` subagent for any step you delegate inside a playbook step** (code-writing delegates, ad-hoc helpers). The chat that receives `/poteto-mode` runs the playbook itself; never delegate that run. Routed workflow skills (`explain`, `interrogate`, `reflect`, `swarm`) set their own subagent type for diverse-model review. Respect what the skill prescribes.
+**Spawn a `general-purpose` subagent for any step you delegate inside a playbook step** (code-writing delegates, ad-hoc helpers). The chat that receives `/route` runs the playbook itself; never delegate that run. Routed workflow skills (`explain`, `interrogate`, `reflect`, `swarm`) set their own subagent type for diverse-model review. Respect what the skill prescribes.
 
 **Host differences.** All four supported hosts spawn subagents the same way in spirit, with different tool names: WorkBuddy uses `Agent` with `subagent_type` of `general-purpose`, `Explore`, or `Plan`; ZCode and Qoder use `Task` with `subagent_type` of `general-purpose`; Codex uses `spawn_agent` with its built-in `default`, `worker`, or `explorer` agent. Drop parameters your tool does not have. If the host has no subagent tool, run each role yourself in sequence and say so.
 
@@ -108,7 +110,7 @@ You own every subagent's work. Review the diff and write your own summary, don't
 
 Only four hosts are supported: **WorkBuddy**, **ZCode**, **Qoder** and **Codex**. pstack was written for Cursor; those mappings are gone, and nothing below depends on a Cursor-only feature. If you cannot tell which host you are in, check which of the paths below exist.
 
-- **Subagents.** WorkBuddy: `Agent` with `subagent_type` of `general-purpose`, `Explore`, or `Plan`. ZCode and Qoder: `Task` with `subagent_type: general-purpose`. Codex: `spawn_agent` with the built-in `default` or `worker` agent (`explorer` for read-only work); watch threads with `/subagents`. Spawn one fresh subagent per delegated task, its prompt starting with: "Read the absolute path of this host's `skills/poteto-mode/SKILL.md` in full, including its Principles section, before any work." Then give the task.
+- **Subagents.** WorkBuddy: `Agent` with `subagent_type` of `general-purpose`, `Explore`, or `Plan`. ZCode and Qoder: `Task` with `subagent_type: general-purpose`. Codex: `spawn_agent` with the built-in `default` or `worker` agent (`explorer` for read-only work); watch threads with `/subagents`. Spawn one fresh subagent per delegated task, its prompt starting with: "Read the absolute path of this host's `skills/route/SKILL.md` in full, including its Principles section, before any work." Then give the task.
 - **`poteto-agent`.** No supported host registers this subagent type. Spawn a `general-purpose` subagent per the rule above. Full delegate spec: `references/poteto-agent.md`.
 - **Models.** All four hosts choose the subagent model and effort automatically, so there is no model-config file to read. If a host exposes a model slug, use one it actually accepts, and fall back to its default when it rejects the slug.
 - **Transcripts.** WorkBuddy: `~/.workbuddy/projects/<slug>/<id>.jsonl`. Qoder: `~/.qoder-cn/projects/<slug>/<id>.jsonl` (`~/.qoder/projects/<slug>/` for Qoder international). Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` — filed by date, not by project, so filter on `session_meta.cwd` to find this workspace's runs. ZCode keeps sessions in a local database rather than per-project files, so hand a tight digest of the session instead of scanning files. `<slug>` is the workspace path with every character that is not a letter or digit turned into `-`.
@@ -138,7 +140,7 @@ Comments follow the same rule as the reply. Write them clean as you go. Keep a c
 
 Open a todolist whose first items are the matched playbook's steps, copied in verbatim, before any task-specific todos. A step you choose not to do stays in the list with a one-line `skip: <reason>`. Match the task to a playbook below and open its full steps at `playbooks/<title>.md`, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its file. Copy its steps in verbatim.
 
-A large or cross-cutting effort (a migration across many call sites, an ambitious multi-part change), or work the user steps away from to trust later, routes to the **figure-it-out** skill even when a narrower playbook like Feature fits. Use **figure-it-out** whenever no bundled playbook fits. It designs a bespoke, rigorous playbook for the task. A standing project-scale program (multi-day, many stacked PRs, a fleet of subagents under one coordinator) routes to **Orchestrate** instead. figure-it-out designs one bespoke run, orchestrate runs the program.
+A large or cross-cutting effort (a migration across many call sites, an ambitious multi-part change), or work the user steps away from to trust later, routes to the **Bespoke workflow** playbook even when a narrower playbook like Feature fits. Use **Bespoke workflow** (`playbooks/bespoke-workflow.md`) whenever no bundled playbook fits. It designs a bespoke, rigorous playbook for the task and is the only fallback branch in this router. A standing project-scale program (multi-day, many stacked PRs, a fleet of subagents under one coordinator) routes to **Orchestrate** instead. Bespoke workflow designs one bespoke run, orchestrate runs the program.
 
 - **Investigation.** Read-only question: how does X work, why was Y built this way, are we sure about Z, should we do X or Y.
 - **Bug fix.** A reported defect to reproduce, root-cause, and fix with runtime evidence.

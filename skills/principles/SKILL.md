@@ -1,12 +1,14 @@
 ---
 name: principles
 display_name: "工程原则（Principles）"
-description: "26 条可复用工程原则的参考集，分设计、实现、验证、重构、并发、执行六类，供 dev、loop、go-gate、refactor、writing 在相应阶段按名引用。当用户问「有哪些工程原则」「这条原则怎么说」，或其它技能需要在阶段内引用时读取。不单独承担任务。"
-user-invocable: true
+description: "26 条可复用工程原则的参考集，分设计、实现、验证、重构、并发、执行六类，供 dev、loop、go-gate、refactor、writing、route 在相应阶段按名引用。纯参考型：不参与用户触发，由其它技能按需读取本文件。"
+user-invocable: false
 ---
 
 # Principles — 工程原则参考
 
+> 本文件是**参考型技能**（`user-invocable: false`）：它保留在 `skills/` 目录里供其它技能按名读取，但不进入宿主的用户可触发列表，不占 description 触发预算。不要因为"不单独触发"就把它移出 `skills/`——那会让 `Skill("principles")` 的按名引用全部断链。
+>
 > 本文件由 `kalandramo/pstack` 的 24 条 `principle-*` 技能合并聚合成单篇参考，同作者，遵循 MIT。原每条原则是独立技能，这里聚合为单篇以避免 24 个技能同时占表面积。dev / loop / go-gate / refactor / writing 在相应阶段引用本文件的具体条目，不重复展开。「设计」类末尾两条 `label-the-provenance` 与 `no-soft-praise` 为本仓库新增（源自 [Duoasa-skill](https://github.com/Duoasa/Duoasa-skill)，MIT），供 `writing` §4 引用。
 
 ## 设计（Design）

@@ -10,6 +10,8 @@ user-invocable: true
 
 Fleet 只做三件事：把需求隔离到各自的 worktree、在并发上限内调度 dev、把结果收成一张表。代码由 dev 写，判定由门禁与 loop 给，fleet 不重复任何一层。
 
+**共享分发约定**：并发上限（cap = max(1, min(4, cpu/2))，脚本里的 `nproc_cap()` 是唯一可执行来源）、超时、失败隔离、worker 结果格式与宿主差异统一见 `<skills_root>/parallel-dispatch/SKILL.md`（参考型技能，`user-invocable: false`，随安装一起挂载）。fleet 特有的全局 bench 锁与事后文件交集检查仍以本文件和 `fleet.sh` 为准。
+
 ## 边界
 
 | 约束 | 判定方式 |
@@ -28,13 +30,13 @@ dev 一次只做一条需求，且拒绝在脏树上开始。两个需求共享�
 ## 状态文件
 
 ```
-.workbuddy/fleet/current               最新批次 ID
-.workbuddy/fleet/<batch>/batch.conf    批次参数（base、并发度、创建时间）
-.workbuddy/fleet/<batch>/fleet.tsv     机读清单：slug / branch / worktree / status / note
-.workbuddy/fleet/<batch>/fleet.md      人读汇总（阶段 6 写）
+.skillforge/fleet/current               最新批次 ID
+.skillforge/fleet/<batch>/batch.conf    批次参数（base、并发度、创建时间）
+.skillforge/fleet/<batch>/fleet.tsv     机读清单：slug / branch / worktree / status / note
+.skillforge/fleet/<batch>/fleet.md      人读汇总（阶段 6 写）
 ```
 
-`.workbuddy/` 不入库。不要把这些塞进任何一棵 worktree 的 `.dev/`：那是单棵树的 dev 状态，fleet 需要跨树的全局视角。
+`.skillforge/` 不入库。不要把这些塞进任何一棵 worktree 的 `.dev/`：那是单棵树的 dev 状态，fleet 需要跨树的全局视角。
 
 `status` 取值只有六个：`pending` / `running` / `done` / `failed` / `stalled` / `skipped`。由编排层用 `fleet.sh set` 回填，不从 `run.json` 猜。
 
@@ -44,7 +46,7 @@ dev 一次只做一条需求，且拒绝在脏树上开始。两个需求共享�
 
 1. **在仓库内**：`git rev-parse --show-toplevel` 成功。
 2. **Go 模块**：`go.mod` 存在。
-3. **主工作树干净**：`git status --porcelain` 除 `.workbuddy/` 外为空。脏树一开始就停，不在脏树上建树。
+3. **主工作树干净**：`git status --porcelain` 除 `.skillforge/` 外为空。脏树一开始就停，不在脏树上建树。
 4. **需求数**：N ≥ 2。
 5. **slug 合法且唯一**：只允许字母、数字、`. _ -`。slug 同时是 worktree 目录名与分支名，定了就不改。
 6. **相互独立**：脚本判不了，只能你判。
@@ -126,7 +128,7 @@ BENCH_LOCK=<锁路径> bash <skills_root>/go-gate/scripts/gate.sh --bench=...
 
 ```
 | slug | 状态 | 验收 | 指标 | 分支 | 报告 |
-| order-list | done | 5/5 | - | dev/order-list | .workbuddy/worktrees/order-list/.dev/REPORT.md |
+| order-list | done | 5/5 | - | dev/order-list | .skillforge/worktrees/order-list/.dev/REPORT.md |
 | rate-limit | failed | 3/5 | 412 ns/op | dev/rate-limit | ... |
 ```
 
@@ -139,7 +141,7 @@ BENCH_LOCK=<锁路径> bash <skills_root>/go-gate/scripts/gate.sh --bench=...
 
 ## 阶段 6：收尾
 
-1. 写 `.workbuddy/fleet/<batch>/fleet.md`：汇总表、每个需求的判定与未解决问题、合并顺序建议、本次的调度层踩坑。
+1. 写 `.skillforge/fleet/<batch>/fleet.md`：汇总表、每个需求的判定与未解决问题、合并顺序建议、本次的调度层踩坑。
 2. 列出清理命令，不执行：
 
 ```bash
@@ -185,5 +187,5 @@ bash <skills_root>/fleet/scripts/fleet.sh cleanup --all           # 删所有可
 | `go-gate` | 提供 `BENCH_LOCK` 互斥；fleet 只负责把变量传下去 |
 | `arena` | 同一任务的多个方案竞技，选一个作基版；fleet 是多个不同任务并行 |
 | `swarm` | 同一任务的多切片扇出覆盖；fleet 是任务级并行 |
-| `poteto-mode` / worktree-cleanup | 清理思路同源；`fleet.sh cleanup` 已覆盖本场景 |
+| `route` / worktree-cleanup | 清理思路同源；`fleet.sh cleanup` 已覆盖本场景 |
 | `reflect` | 需要系统性复盘或产出新技能时用它，fleet 只记录调度层踩坑 |

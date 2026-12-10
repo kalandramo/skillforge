@@ -16,3 +16,5 @@ tdd                          # 已并入 principles（sequence-verifiable-units�
 create-skill                 # 由 skill-creator 承担
 principle-fix-root-causes    # 已并入 principles
 principle-prove-it-works     # 已并入 principles
+poteto-mode                  # 改名为 route，poteto 保留为触发别名
+figure-it-out                # 已并入 route 的 bespoke-workflow 剧本

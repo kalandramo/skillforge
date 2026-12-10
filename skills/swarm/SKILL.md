@@ -2,11 +2,15 @@
 name: "swarm"
 version: "1.0.0"
 display_name: "并行扇出覆盖（Swarm）"
-description: "并行多切片展开：覆盖矩阵切分、同题竞速、夹击验证与探索分区，避免单线盲点。当用户说「分头查」「并行覆盖一下」「多切片扫一遍」「赛马比一比」「swarm」时使用。同一产物要多个候选用 arena。"
+description: "并行多切片展开：覆盖矩阵、夹击与探索分区，避免单线盲点。当用户说「分头查」「并行覆盖一下」「多切片扫一遍」「swarm」时使用。赛马比一比 / 同题竞速 / 多候选择优用 arena；独立需求并行用 fleet。"
 user-invocable: true
 ---
 
 # Swarm
+
+**共享分发约定**：并发上限（cap = max(1, min(4, cpu/2))）、超时、失败隔离、worker 结果格式与宿主差异统一见 `<skills_root>/parallel-dispatch/SKILL.md`（参考型技能，`user-invocable: false`，随安装一起挂载）。本文件只规定 swarm 特有的"搜索切片覆盖"流程。
+
+**职责收紧**：swarm 只做切片覆盖——覆盖矩阵、夹击、探索分区。同题竞速 / race / best-of / "赛马比一比"属于同一产物的多候选竞技，归 `arena`；本技能不再提供竞速形态。
 
 ## Start
 

@@ -8,6 +8,8 @@ user-invocable: true
 
 # Arena
 
+**共享分发约定**：并发上限（cap = max(1, min(4, cpu/2))）、超时、失败隔离、worker 结果格式与宿主差异统一见 `<skills_root>/parallel-dispatch/SKILL.md`（参考型技能，`user-invocable: false`，随安装一起挂载）。本文件只规定 arena 特有的"候选方案 → 选基版 → 嫁接"流程，不再另写一套并发数字。"赛马/best-of"这类同一产物的多候选竞技也归 arena。
+
 Open a todolist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
 
 ## Phase A: Frame

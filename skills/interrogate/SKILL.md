@@ -10,6 +10,8 @@ user-invocable: true
 
 Adversaries try to break a change or a design. A finding survives only when a run proves it. Report the findings. Do not apply fixes.
 
+**Shared dispatch contract**: the concurrency cap (`max(1, min(4, cpu/2))`), timeouts, failure isolation, worker result format and host differences live in `<skills_root>/parallel-dispatch/SKILL.md` (a reference-type skill, `user-invocable: false`, mounted with the install). This file owns only the adversarial-review rules.
+
 ## Frame
 
 The scope is what the user names. Otherwise it is the branch diff from its merge base with the base branch, through the working tree. State the intent with the **explain** skill (in-your-own-words section), from the user's message, the commits, and the PR description. Ask the user when the intent is unclear.
