@@ -9,7 +9,7 @@
 #   5. 只支持后端 Go 项目（要求 go.mod）；TS/JS 未验证
 #
 # 用法：
-#   fleet.sh init    [--root DIR] [--base REV] [--concurrency N] [--shared a,b] <slug>...
+#   fleet.sh init    [--root DIR] [--base REV] [--concurrency N] [--shared a,b]... <slug>...
 #   fleet.sh status  [--root DIR] [--batch ID] [--json]
 #   fleet.sh verify  [--root DIR] [--batch ID] [--json] [slug...]
 #   fleet.sh set     [--root DIR] [--batch ID] <slug> <status> [note]
@@ -420,7 +420,7 @@ cmd_shared() {
     printf '%s\n' "$files" | sed 's/^/  /'
   fi
   echo
-  echo "用法：fleet.sh init --shared docs/已知缺陷.md,... <slug>..."
+  echo "用法：fleet.sh init --shared docs/已知缺陷.md,... [--shared 其他台账] <slug>..."
 }
 
 # ---------- set ----------
@@ -626,10 +626,10 @@ while [ $# -gt 0 ]; do
     --concurrency=*) CONC="${1#--concurrency=}"; shift ;;
     --batch) BATCH="$2"; shift 2 ;;
     --batch=*) BATCH="${1#--batch=}"; shift ;;
-    --remove) REMOVE_LIST="$2"; shift 2 ;;
-    --remove=*) REMOVE_LIST="${1#--remove=}"; shift ;;
-    --shared) SHARED_LIST="${2//,/ }"; shift 2 ;;
-    --shared=*) SHARED_LIST="${1#--shared=}"; SHARED_LIST="${SHARED_LIST//,/ }"; shift ;;
+    --remove) REMOVE_LIST="$REMOVE_LIST ${2//,/ }"; shift 2 ;;
+    --remove=*) REMOVE_LIST="$REMOVE_LIST ${1#--remove=}"; REMOVE_LIST="${REMOVE_LIST//,/ }"; shift ;;
+    --shared) SHARED_LIST="$SHARED_LIST ${2//,/ }"; shift 2 ;;
+    --shared=*) SHARED_LIST="$SHARED_LIST ${1#--shared=}"; SHARED_LIST="${SHARED_LIST//,/ }"; shift ;;
     --json) AS_JSON=1; shift ;;
     --all) REMOVE_ALL=1; shift ;;
     --force) FORCE=1; shift ;;
@@ -638,6 +638,24 @@ while [ $# -gt 0 ]; do
     *) SLUGS+=("$1"); shift ;;
   esac
 done
+
+# 列表型 flag 可重复给；同名路径只登记一次（保留首次出现的顺序）
+if [ -n "$SHARED_LIST" ]; then
+  _sw="" _nl=""
+  for _w in $SHARED_LIST; do
+    case " $_sw " in *" $_w "*) continue ;; esac
+    _sw="$_sw $_w" _nl="$_nl $_w"
+  done
+  SHARED_LIST="${_nl# }"
+fi
+if [ -n "$REMOVE_LIST" ]; then
+  _sw="" _nl=""
+  for _w in $REMOVE_LIST; do
+    case " $_sw " in *" $_w "*) continue ;; esac
+    _sw="$_sw $_w" _nl="$_nl $_w"
+  done
+  REMOVE_LIST="${_nl# }"
+fi
 
 case "$CMD" in
   init) cmd_init ;;
