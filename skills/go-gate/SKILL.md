@@ -17,7 +17,7 @@ LLM 打分制门禁有三个结构性缺陷：解析自由文本容易误判（�
 
 | 阶段 | 命令 | 存在理由 |
 |---|---|---|
-| `mod_guard` | `git diff --quiet -- go.mod go.sum` | 依赖变更必须显式批准；Agent 随手加依赖是 Go 项目最常见的隐性破坏 |
+| `mod_guard` | 基线、暂存区、工作树和未跟踪文件共同检查 `go.mod` / `go.sum` / `go.work` / `go.work.sum` | 依赖或工作区变更必须显式批准；已提交的本轮改动也不能绕过门禁 |
 | `build` | `go build ./...` | 编译不过，后续全部无意义 |
 | `vet` | `go vet ./...` | 捕获 printf 参数错配、锁值拷贝、不可达代码等编译器不报的真 bug |
 | `arch` | `python3 check-arch.py --config .arch.json`（先 `--verify` 自检契约） | **分层依赖越界**：build / vet / test 全都不会因为"domain import 了 infra"变红，架构违规在测试判据里是零信号。仓库无 `.arch.json` 则 skip；有则只查基线之后改动的包 |

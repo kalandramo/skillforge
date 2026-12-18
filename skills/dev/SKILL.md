@@ -257,7 +257,7 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 
 **跳过条件**：整个需求能在一个上下文窗口内完成，且验收标准 ≤ 5 条。**此跳过条件不适用于 `stop_after == "slicing"`**：用户点名要切片产物，即使需求小也必须落一份单片文档，否则"切片后停"没有交付物。
 
-否则自行做纵向切片（tracer bullet）：每片落地即可演示，而不是"先建表、再写 API、再做界面"。产出写入 `.dev/tasks/<id>.md`，每片带 `verify` 命令。`rounds_max` 分配给各片时，单片至少 1 轮。
+否则自行做纵向切片（tracer bullet）：每片落地即可演示，而不是"先建表、再写 API、再做界面"。产出写入 `.dev/tasks/<id>.md`，每片必须有一行 `verify: <shell command>`；阶段 3 开始前用 `slice-check.sh` 执行这些命令，并把结果镜像到 `criteria`。`rounds_max` 分配给各片时，单片至少 1 轮。
 
 **停止检查**：切片产物落盘后（跳过条件命中时，落一份单片文档并注明"本需求仅一片"），若 `stop_after == "slicing"`，将 `run.json.phase` 置为 `"stopped"`，写入 `stopped_at: "slicing"` 与 `stop_reason: "stop_after=slicing"`，**直接进入阶段 7**（走"提前停止"分支），不进阶段 3-6。停止检查在阶段 2 边界**无条件执行**，不受跳过条件影响——否则"说了停还往下跑"。若阶段 1 因跳过条件未产出设计文档，而用户指定的是 `slicing`，那也照常停在此处，报告中如实列出阶段 1 被跳过的原因。
 
@@ -353,7 +353,7 @@ bash <skills_root>/modern-go/scripts/modern_index.sh --section <起始行>
 
 阶段 4 **只调一个入口**：`gate-all.sh` 按本轮改动文件的扩展名并集分发，不再按项目类型"择一"。Go 后端 + TS 前端的单仓库同时改 `.go` 和 `.ts` 时两个门禁都会跑，任一失败即本轮失败。
 
-`gate-all.sh` 只覆盖语言门禁。阶段 0 写入的每条验收标准仍必须执行自己的 `verify` 命令，并把结果写入本轮记录；`gate-all` 返回 `ok=true` 不能替代业务验收、接口契约、迁移检查或自定义脚本。没有语言门禁时，只有所有 `criteria[].verify` 通过才允许进入阶段 5/6。
+`gate-all.sh` 只覆盖语言门禁。阶段 0 写入的每条验收标准仍必须执行自己的 `verify` 命令，并把结果写入本轮记录；切片阶段写入 `.dev/tasks/*.md` 的每条 `verify:` 也必须先由 `slice-check.sh` 执行并镜像到 `criteria`。`gate-all` 返回 `ok=true` 不能替代业务验收、接口契约、迁移检查或自定义脚本。没有语言门禁时，只有所有 `criteria[].verify` 通过才允许进入阶段 5/6。
 
 ```bash
 bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
@@ -361,13 +361,13 @@ bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
   [--bench='^BenchmarkX$'] [--race] [--allow-mod-changes] [--build] [--bench-ts]
 ```
 
-分发规则（脚本按 `git diff` 的文件名判断，不靠模型选）：`.go` / `go.mod` / `go.sum` → go-gate；`.ts/.tsx/.js/.jsx/.mts/.cts/.mjs/.cjs` → ts-gate；都改就都跑；都不涉及则明写"本轮无门禁覆盖的语言"且**不得**用模型自评代替。`--dry-run` 只报告会调哪个门禁，用于自检。
+分发规则（脚本按 `git diff` 的文件名判断，不靠模型选）：`.go` / `go.mod` / `go.sum` / `go.work` / `go.work.sum` → go-gate；`.ts/.tsx/.js/.jsx/.mts/.cts/.mjs/.cjs` → ts-gate；都改就都跑；都不涉及则明写"本轮无门禁覆盖的语言"且**不得**用模型自评代替。`--dry-run` 只报告会调哪个门禁，用于自检。
 
 改动文件**只取 `--root` 范围内的**、按 `--root` 相对路径判定：项目根是仓库子目录时，兄弟目录的改动不算本轮改动。另一条前置条件是 `--root` 下必须有该语言的项目标记（`go.mod` / `package.json`）——只有扩展名、没有标记时不调对应门禁，JSON 里记成 `gates[].skipped:true` 并给出 `reason`（`no_go_mod` / `no_package_json`）。这是刻意的：缺标记时子门禁自己会以环境错 exit 1，把"这个目录里没有该项目"当成"门禁失败"会让无关改动把整轮判红。
 
 | 项目类型 | 行为（无需再手工选择命令） |
 |---|---|
-| Go（有 `go.mod`） | 改了 `.go`/`go.mod`/`go.sum`/`.arch.json`/`.arch.base.json`/`AGENTS.md` 自动跑 go-gate：无原生判定加 `--require-arch`，有原生判定改加 `--native-arch <path>`（两个不要同时给） |
+| Go（有 `go.mod`） | 改了 `.go`/`go.mod`/`go.sum`/`go.work`/`go.work.sum`/`.arch.json`/`.arch.base.json`/`AGENTS.md` 自动跑 go-gate：无原生判定默认强制 `--require-arch`，有原生判定改加 `--native-arch <path>`（两个不要同时给） |
 | TS/JS（有 `package.json`） | 改了 `.ts/.tsx/.js/...` 自动跑 ts-gate；`--build` 透传给 ts-gate |
 | 两者都有 / 混合改动 | 两个都跑，任一失败即失败；JSON 的 `ok` 是总判定，`gates[].passed` 是逐门禁结果 |
 | 本轮没碰到上述扩展名 | 跳过门禁，报告写明"本轮无门禁覆盖的语言"——**不得**用模型自评代替 |
@@ -381,6 +381,7 @@ bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
 - `ok=false` → 读 `log_dir/<stage>.log` 尾部，回到 3b 修复。**不得通过修改或删除测试、加 `@ts-expect-error` / `eslint-disable` 来变绿。**
 - `arch` 阶段失败（跨层依赖 / 未分层新包）→ 回 3b 把依赖方向修对；**不得**用 `--skip arch`、放宽 `allow`、往 `ignore` 加路径来变绿——那是删判据不是改代码。确需新的依赖方向时，改 `.arch.json` 并在报告"未解决"里写明理由与影响面，交用户确认。
 - `arch_verify` 失败（前缀匹配不到包 / 包多命中 / 非 main 包未分层 / strict 路径写错）→ 错在契约不在代码：改 `.arch.json` 本身，并在报告里写明"原契约有 N 处失效规则，已修"。这类错不会让 `arch` 变红，若放着不管，之后每一轮的分层判定都是假的。
+- 架构配置（`.arch.json`）发生变化时，go-gate 必须做全量 import 图检查；存在 `.arch.base.json` 时同时执行 `--tightened-from`，防止只改 allow 就洗绿既有违规。
 - `arch` 阶段 skip 分三种，别一律当失败也别一律放过：
   - 原因含"原生契约 … 由调用方直接判定" → **正常**，前提是 `run.json.arch_contract.origin=native` 且 criteria 里那条原生命令本轮真跑了。若 `origin` 不是 `native`，说明 0a 没登记原生判定，回 0a 补登记（不是生成 `.arch.json`）。
   - 原因是"仓库无 `.arch.json`，无架构契约可判" → **这是 0a 漏做，不是通过**：回阶段 0a 先查原生判定、再按形态生成并过 `--verify`（只允许回跳 1 次），再重跑门禁。
@@ -695,7 +696,7 @@ bash <skills_root>/dev/scripts/contract_check.sh --doc "$doc_path" --root <repo>
 | `loop` 报告基准漂移（drift 警告） | 停止比较新旧指标。有意变更基准 → `loop drift --set` 或重记 `baseline` 开新段；否则恢复基准。**改基准后继续比数字等于造假** |
 | `loop keep`/`record` 被账本审计拒绝 | 审计输出说明账本与本轮矛盾（如 perf 轮 keep 未改善、轮次倒退）。修正本轮判定流程，不要绕过审计；历史行不得手工改写 |
 | 需求需要改依赖 | 用 `--allow-mod-changes`，并在报告"未解决"中列明新增依赖及理由 |
-| 子代理审阅返回空 | 视为 `clean`，但记录"审阅未产出发现"，不要伪造审阅结论 |
+| 子代理审阅无输出或非 JSON | 视为 worker 失败，重试一次；仍无证据就记 gap，不得当作 `clean` |
 | 目标 AGENTS.md 已有等价条目 | 更新理由、不新增；相近条目合并，避免同一条约束重复出现 |
 | 用户否决经验写入，或说"你定" | 不写入、不再追问；候选保留在 `.dev/REPORT.md`，事后可自行决定 |
 | `doc_path` 指向的文件不存在或不是合并设计文档（缺三大部分） | 回到阶段 0 澄清，不猜测、不自动改路径 |

@@ -144,7 +144,7 @@ check_kind() {
     checked=$((checked + 1))
     # routes 归一化：大小写不敏感的方法名 + 路径；errors/fields 精确匹配
     if [ "$kind" = "routes" ]; then
-      if grep -qiF -- "$line" <<<"$actual"; then :; else
+      if grep -qiFx -- "$line" <<<"$actual"; then :; else
         missing="$missing\n  [$kind] $line"; fail=1
       fi
     else

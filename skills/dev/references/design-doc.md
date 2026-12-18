@@ -88,7 +88,7 @@ User.name = string
 ```
 ````
 
-- `contract-routes` 每行一个端点（方法 + 路径），对应 Go 里的 `.GET("/path")` 等注册；
+- `contract-routes` 每行一个端点（方法 + 路径），对应 Go 里的 `.GET("/path")` 等注册；方法和路径必须完整相等，不能用子串匹配；
 - `contract-errors` 每行 `错误码常量 = 对外错误码`，对应 `ErrFoo = "..."` 或 `errors.New("...")`；
 - `contract-fields` 每行 `实体.字段 = 类型`，对应 `type Xxx struct` 内的字段，字段名大小写不敏感。
 - 只对**本需求新增或改动**的条目写块；历史契约不补写。写了就必须能对上——阶段 7 跑 `contract_check.sh`，声明的条目在代码里找不到即判失败。简版功能无新 API / 新字段时，不写任何契约块是正常的，`contract_check.sh` 会输出"对账条目 0"并判通过。

@@ -7,13 +7,13 @@
 # 在这里加一个分支，dev 的调用行不用改。
 #
 # 触发规则（按 git diff 的文件名，非按项目类型）：
-#   .go / go.mod / go.sum / .arch.json / .arch.base.json / AGENTS.md → go-gate
+#   .go / go.mod / go.sum / go.work / go.work.sum / .arch.json / .arch.base.json / AGENTS.md → go-gate
 #   .ts .tsx .js .jsx .mts .cts .mjs .cjs → ts-gate
 #   两者都改 → 都跑；任一失败即失败。都不涉及 → 不跑门禁，明确报告"本轮无门禁覆盖的语言"。
 #   这条规则堵住的是"Go 后端 + TS 前端单仓库同时改两边，择一只跑一边"的漏检。
 #
 # 两条必须同时成立的触发条件，缺一不可：
-#   1. 改动文件里出现该语言的扩展名；
+#   1. 改动文件里出现该语言的扩展名或 Go 工作区/契约文件；
 #   2. ROOT 下存在该语言的项目标记（go.mod / package.json）。
 # 只有 1 没有 2 时按 skip 处理并写明原因——子门禁在缺标记时是直接 rc=1 退出的，
 # 把"没有这个项目"当成"门禁失败"会让无关改动把整轮判红。
@@ -45,7 +45,7 @@ ROOT="."
 BASE=""
 JSON=0
 DRY_RUN=0
-GO_REQUIRE_ARCH=0
+GO_REQUIRE_ARCH=1
 GO_NATIVE_ARCH=""
 GO_ARCH_CONFIG=""
 GO_BENCH=""
@@ -104,8 +104,15 @@ cd "$ROOT" || die "无法进入 $ROOT"
 
 GO_GATE="$SKILLS_ROOT/go-gate/scripts/gate.sh"
 TS_GATE="$SKILLS_ROOT/ts-gate/scripts/ts_gate.sh"
+STATE_CHECK="$SKILLS_ROOT/dev/scripts/state-check.sh"
 [ -f "$GO_GATE" ] || die "未找到 go-gate: $GO_GATE"
 [ -f "$TS_GATE" ] || die "未找到 ts-gate: $TS_GATE"
+if [ -f "$ROOT/.dev/run.json" ]; then
+  bash "$STATE_CHECK" --root "$ROOT" --before-phase 4 || die "dev 状态不允许进入阶段 4"
+fi
+if compgen -G "$ROOT/.dev/tasks/*.md" >/dev/null 2>&1; then
+  bash "$SKILLS_ROOT/dev/scripts/slice-check.sh" --root "$ROOT" || die "切片 verify 未通过"
+fi
 
 # 人类可读输出通道：--json 时必须走 stderr，否则会污染 stdout 的唯一 JSON
 emit() { if [ "$JSON" -eq 1 ]; then printf '%s\n' "$*" >&2; else printf '%s\n' "$*"; fi; }
@@ -115,7 +122,10 @@ show_log() { if [ "$JSON" -eq 1 ]; then tail -25 "$1" >&2; else tail -25 "$1"; f
 # 基线探测：与 gate.sh 同口径——不用本地 main/master（当前工作即本地分支，
 # 拿它当基线等于什么都没改）。显式 --base 优先。
 detect_base() {
-  [ -n "$BASE" ] && return 0
+  if [ -n "$BASE" ]; then
+    git rev-parse --verify -q "$BASE" >/dev/null 2>&1 || die "无效基线: $BASE"
+    return 0
+  fi
   git rev-parse --git-dir >/dev/null 2>&1 || return 1
   local up
   up="$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null)" || up=""
@@ -157,7 +167,7 @@ if [ "$GIT_OK" -eq 1 ]; then
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in
-      *.go|go.mod|go.sum) HAS_GO=1; GO_N=$((GO_N + 1)) ;;
+      *.go|go.mod|go.sum|go.work|go.work.sum) HAS_GO=1; GO_N=$((GO_N + 1)) ;;
       .arch.json|.arch.base.json|AGENTS.md)
         HAS_GO=1; GO_N=$((GO_N + 1)) ;;
       *.ts|*.tsx|*.js|*.jsx|*.mts|*.cts|*.mjs|*.cjs) HAS_TS=1; TS_N=$((TS_N + 1)) ;;
@@ -218,7 +228,7 @@ GO_METRIC_RAW=""
 if [ "$RUN_GO" -eq 1 ]; then
   args=(--root "$ROOT" --json)
   [ -n "$BASE" ] && args+=(--base "$BASE")
-  [ "$GO_REQUIRE_ARCH" -eq 1 ] && args+=(--require-arch)
+  [ "$GO_REQUIRE_ARCH" -eq 1 ] && [ -z "$GO_NATIVE_ARCH" ] && args+=(--require-arch)
   [ -n "$GO_NATIVE_ARCH" ] && args+=(--native-arch "$GO_NATIVE_ARCH")
   [ -n "$GO_ARCH_CONFIG" ] && args+=(--arch-config "$GO_ARCH_CONFIG")
   [ -n "$GO_BENCH" ] && args+=(--bench="$GO_BENCH")

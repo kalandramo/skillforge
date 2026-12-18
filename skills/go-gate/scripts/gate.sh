@@ -42,6 +42,7 @@ METRIC_LINE=0
 METRIC_NAME="${METRIC_NAME:-ns_per_op}"
 SKIP=""
 ARCH_CONFIG="${ARCH_CONFIG:-.arch.json}"
+ARCH_BASELINE="${ARCH_BASELINE:-}"
 BENCH_RUNS="${BENCH_RUNS:-3}"
 BENCH_PKG="${BENCH_PKG:-./...}"
 BENCH_LOCK="${BENCH_LOCK:-}"
@@ -58,6 +59,7 @@ while [ $# -gt 0 ]; do
     --allow-mod-changes) ALLOW_MOD=1; shift ;;
     --skip)   SKIP="$2"; shift 2 ;;
     --arch-config) ARCH_CONFIG="$2"; shift 2 ;;
+    --tightened-from) ARCH_BASELINE="$2"; shift 2 ;;
     --require-arch) REQUIRE_ARCH=1; shift ;;
     --native-arch) NATIVE_ARCH="$2"; shift 2 ;;
     --native-arch=*) NATIVE_ARCH="${1#--native-arch=}"; shift ;;
@@ -72,6 +74,10 @@ done
 cd "$ROOT" 2>/dev/null || { echo "路径不存在: $ROOT" >&2; exit 2; }
 [ -f go.mod ] || { echo "不是 Go 模块（缺 go.mod）: $ROOT" >&2; exit 2; }
 command -v go >/dev/null 2>&1 || { echo "未安装 go" >&2; exit 2; }
+if [ -n "$BASE_REV" ] && ! git rev-parse --verify -q "$BASE_REV" >/dev/null 2>&1; then
+  echo "无效基线: $BASE_REV" >&2
+  exit 2
+fi
 
 OUT_DIR="$ROOT/.dev/gate/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT_DIR"
@@ -152,7 +158,10 @@ bench_lock_release() {  # $1=lockdir
 # 基线探测（lint 与 arch 共用）：--base 优先，其次当前分支的 upstream、origin/main、origin/master。
 # 刻意不用本地 main/master：本地分支就是当前工作，拿它当基线等于"什么都没改"，门禁会静默放过。
 detect_base() {
-  [ -n "$BASE_REV" ] && return 0
+  if [ -n "$BASE_REV" ]; then
+    git rev-parse --verify -q "$BASE_REV" >/dev/null 2>&1 || { echo "无效基线: $BASE_REV" >&2; return 1; }
+    return 0
+  fi
   git rev-parse --git-dir >/dev/null 2>&1 || return 1
   local up
   up=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null) || up=""
@@ -172,8 +181,38 @@ detect_py() {
   fi
 }
 
+git_path_changed() {
+  local path="$1"
+  if [ -n "$BASE_REV" ] && git rev-parse --verify -q "$BASE_REV" >/dev/null 2>&1; then
+    git diff --quiet "$BASE_REV" -- "$path" 2>/dev/null || return 0
+  fi
+  git diff --quiet -- "$path" 2>/dev/null || return 0
+  git diff --quiet --cached -- "$path" 2>/dev/null || return 0
+  git ls-files --others --exclude-standard -- "$path" | grep -q . && return 0
+  return 1
+}
+
+validate_arch_baseline() {
+  [ -n "$ARCH_BASELINE" ] || return 0
+  local base_abs base_real cfg_real root_real
+  case "$ARCH_BASELINE" in
+    /*) base_abs="$ARCH_BASELINE" ;;
+    *) base_abs="$ROOT/$ARCH_BASELINE" ;;
+  esac
+  [ -f "$base_abs" ] || { echo "  [FAIL] arch_verify (tightened 基线不存在: $base_abs)"; return 1; }
+  base_real="$(cd "$(dirname "$base_abs")" 2>/dev/null && pwd)/$(basename "$base_abs")"
+  cfg_real="$(cd "$(dirname "$ARCH_CONFIG_ABS")" 2>/dev/null && pwd)/$(basename "$ARCH_CONFIG_ABS")"
+  root_real="$(cd "$ROOT" 2>/dev/null && pwd)"
+  case "$base_real" in "$root_real"/*) ;; *) echo "  [FAIL] arch_verify (tightened 基线必须位于仓库内: $base_abs)"; return 1 ;; esac
+  [ "$base_real" != "$cfg_real" ] || { echo "  [FAIL] arch_verify (tightened 基线不能与当前契约相同文件)"; return 1; }
+  return 0
+}
+
 echo "=== go-gate @ $ROOT ==="
 echo "  日志目录: $OUT_DIR"
+
+# 让依赖守卫与后续 lint/arch 使用同一条基线口径。
+detect_base >/dev/null 2>&1 || true
 
 # ---- 1. 依赖守卫：go.mod / go.sum 变更需显式批准 ----
 if skipped mod_guard; then
@@ -182,11 +221,18 @@ elif [ "$ALLOW_MOD" -eq 1 ]; then
   echo "  [ OK ] mod_guard (已显式放行 --allow-mod-changes)"; record mod_guard pass 0 0
 else
   if git rev-parse --git-dir >/dev/null 2>&1; then
-    if git diff --quiet -- go.mod go.sum 2>/dev/null; then
+    mod_changed=0
+    if [ -n "$BASE_REV" ] && git rev-parse --verify -q "$BASE_REV" >/dev/null 2>&1; then
+      git diff --quiet "$BASE_REV" -- go.mod go.sum go.work go.work.sum 2>/dev/null || mod_changed=1
+    fi
+    git diff --quiet -- go.mod go.sum go.work go.work.sum 2>/dev/null || mod_changed=1
+    git diff --quiet --cached -- go.mod go.sum go.work go.work.sum 2>/dev/null || mod_changed=1
+    if git ls-files --others --exclude-standard -- go.mod go.sum go.work go.work.sum | grep -q .; then mod_changed=1; fi
+    if [ "$mod_changed" -eq 0 ]; then
       echo "  [ OK ] mod_guard (依赖文件未变更)"; record mod_guard pass 0 0
     else
-      echo "  [FAIL] mod_guard: go.mod / go.sum 发生变更"
-      git diff --stat -- go.mod go.sum | sed 's/^/         | /'
+      echo "  [FAIL] mod_guard: Go 模块/工作区依赖文件发生变更"
+      git diff --stat "${BASE_REV:-HEAD}" -- go.mod go.sum go.work go.work.sum | sed 's/^/         | /'
       echo "         如属预期，加 --allow-mod-changes 重跑"
       record mod_guard fail 1 0
       FAILED=1
@@ -255,12 +301,25 @@ elif [ ! -f "$ARCH_CONFIG_ABS" ]; then
     record arch skip 0 0; record arch_verify skip 0 0
   fi
 elif [ -z "$GATE_PY" ]; then
-  echo "  [SKIP] arch (未找到 python3/python/py)"; record arch skip 0 0; record arch_verify skip 0 0
+  if [ "$REQUIRE_ARCH" -eq 1 ]; then
+    echo "  [FAIL] arch (未找到 python3/python/py，无法执行架构门禁)"
+    record arch fail 2 0; record arch_verify fail 2 0; FAILED=1
+  else
+    echo "  [SKIP] arch (未找到 python3/python/py)"; record arch skip 0 0; record arch_verify skip 0 0
+  fi
 elif [ ! -f "$ARCH_SCRIPT" ]; then
   echo "  [SKIP] arch (缺 check-arch.py，应与 gate.sh 同目录)"; record arch skip 0 0; record arch_verify skip 0 0
 else
   ARCH_ARGS=(--root "$ROOT" --config "$ARCH_CONFIG_ABS")
-  if detect_base; then
+  if [ -z "$ARCH_BASELINE" ] && [ "$(basename "$ARCH_CONFIG_ABS")" = ".arch.json" ] && [ -f "$(dirname "$ARCH_CONFIG_ABS")/.arch.base.json" ]; then
+    ARCH_BASELINE="$(dirname "$ARCH_CONFIG_ABS")/.arch.base.json"
+  fi
+  ARCH_CONFIG_CHANGED=0
+  git_path_changed "$ARCH_CONFIG" && ARCH_CONFIG_CHANGED=1
+  if [ "$ARCH_CONFIG_CHANGED" -eq 1 ]; then
+    echo "  [info] 架构契约已变更，执行全量 import 图检查"
+    ARCH_ARGS+=(--all)
+  elif detect_base; then
     echo "  [info] arch 仅检查 $BASE_REV 之后改动的包"
     ARCH_ARGS+=(--changed-only --base "$BASE_REV")
   else
@@ -269,21 +328,30 @@ else
   # 契约自检：前缀写错/包漏归层时，判定会静默全绿——比没有门禁更危险。
   # 校验的是"规则能不能真的触发"，与本次改动无关，所以不做增量。
   VERIFY_FAIL=0
-  if skipped arch_verify; then
+  if ! validate_arch_baseline; then
+    VERIFY_FAIL=1
+    record arch_verify fail 2 0
+  fi
+  if [ "$VERIFY_FAIL" -eq 1 ]; then
+    :
+  elif skipped arch_verify; then
     echo "  [SKIP] arch_verify"
     record arch_verify skip 0 0
   elif [ "${ARCH_VERIFY:-1}" != "1" ]; then
     echo "  [SKIP] arch_verify (ARCH_VERIFY=$ARCH_VERIFY)"
     record arch_verify skip 0 0
-  elif "$GATE_PY" "$ARCH_SCRIPT" --root "$ROOT" --config "$ARCH_CONFIG_ABS" \
-        --verify >"$OUT_DIR/arch_verify.log" 2>&1; then
-    echo "  [ OK ] arch_verify"
-    record arch_verify pass 0 0
   else
-    VERIFY_FAIL=1
-    echo "  [FAIL] arch_verify (契约本身有错)  日志: $OUT_DIR/arch_verify.log"
-    tail -12 "$OUT_DIR/arch_verify.log" | sed 's/^/         | /'
-    record arch_verify fail 1 0
+    VERIFY_ARGS=(--root "$ROOT" --config "$ARCH_CONFIG_ABS" --verify)
+    if [ -n "$ARCH_BASELINE" ]; then VERIFY_ARGS+=(--tightened-from "$ARCH_BASELINE"); fi
+    if "$GATE_PY" "$ARCH_SCRIPT" "${VERIFY_ARGS[@]}" >"$OUT_DIR/arch_verify.log" 2>&1; then
+      echo "  [ OK ] arch_verify"
+      record arch_verify pass 0 0
+    else
+      VERIFY_FAIL=1
+      echo "  [FAIL] arch_verify (契约本身有错)  日志: $OUT_DIR/arch_verify.log"
+      tail -12 "$OUT_DIR/arch_verify.log" | sed 's/^/         | /'
+      record arch_verify fail 1 0
+    fi
   fi
   run_stage arch "$GATE_PY" "$ARCH_SCRIPT" "${ARCH_ARGS[@]}" || true
   if [ "$VERIFY_FAIL" -eq 1 ]; then FAILED=1; fi
