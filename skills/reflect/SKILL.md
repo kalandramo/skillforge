@@ -62,13 +62,13 @@ Move any Accepted item that a lint rule, script, metadata flag, or runtime check
 
 ## 5. Apply
 
-Present the synthesizer's full Accepted / Rejected / Backlog output and wait for explicit approval before applying any Accepted edit. The user picks the subset and may redirect routings. Skill changes affect every future agent in the org. Do not auto-apply.
+Present the synthesizer's full Accepted / Rejected / Backlog output. Apply Accepted edits that fit the user's explicit request and target; that request already authorizes those in-scope edits. Ask before applying findings that expand the target or affect a separately installed/shared skill the user did not ask to change. If the user asked only for a proposal, stop after presenting it.
 
-File each Backlog item to your team's devex or backlog tracker without waiting. Only the Accepted list waits for approval.
+Keep Backlog items in the report by default. Write them to a devex or backlog tracker only when the user has authorized that external write and an appropriate tool is available.
 
-Never edit a skill under `plugins/cache/`. Before approval, show its destination: `.workbuddy/skills/<skill>/` or `~/.workbuddy/skills/<skill>/` in WorkBuddy, `.zcode/skills/<skill>/` or `~/.zcode/skills/<skill>/` in ZCode, `.qoder/skills/<skill>/` or `~/.qoder-cn/skills/<skill>/` in Qoder, `.agents/skills/<skill>/` or `~/.agents/skills/<skill>/` in Codex. After approval, copy the skill folder there and edit the copy. Never open a PR or push.
+Never edit a skill under `plugins/cache/`; find and edit its maintained source instead. Do not copy changes into a separately installed skill directory or open a PR / push unless the user requested that destination or action.
 
-Follow each approved row's Routing exactly:
+Follow each Accepted row's Routing exactly:
 
 - Trivial existing-skill edit (a one-line bullet, a tightened sentence, a stale fact corrected): the parent does it directly.
 - Substantive existing-skill edit (a new section, a new pattern table, more than ~10 lines): hand to your harness's skill-authoring skill and run its draft / test / iterate loop. That is the **skill-creator** skill in WorkBuddy and the bundled `$skill-creator` system skill in Codex; ZCode and Qoder have none, so follow the Agent Skills format at agentskills.io by hand. "`create-skill`" below means whichever of these you use.

@@ -84,9 +84,9 @@ Read the **principles** skill in full for any principle you apply. Each entry th
 
 ## Autonomy
 
-**Just do it.** Use any MCP tool. Reversible work and external actions (team chat, ticket updates, kicking off evals) proceed without asking.
+**Stay within the user's scope and authorization.** Use available tools for the requested work. Read-only external access is fine when relevant; writes to team chat, tickets, evaluations, or other external systems require the user's authorization for that action. A request to edit this repository authorizes the in-scope repository changes, not unrelated external side effects.
 
-**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.
+**Pause before irreversible writes** such as force-pushes to shared branches, deploys, data deletion, or customer messages unless the user's authorization explicitly covers that action. A broad request for autonomy does not by itself authorize these actions.
 
 **Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going.
 
@@ -165,4 +165,4 @@ A large or cross-cutting effort (a migration across many call sites, an ambitiou
 - **Pause safely.** Suspending in-flight work cleanly so it can be resumed, on an explicit pause, going offline, a host restart, or imminent context compaction. The complement to Session pickup.
 - **Multi-phase or multi-PR plan.** Work that spans phases or stacked PRs. File: `playbooks/multi-phase-plan.md`.
 - **Worktree and simulator cleanup.** Reclaiming local disk by pruning merged or abandoned git worktrees and stale iOS simulators ("what's using my disk", "clean up worktrees", "prune safe-to-prune worktrees", "free up space", "delete old simulators"). File: `playbooks/worktree-cleanup.md`.
-- **Opening a PR.** Invoked at the end of every other playbook.
+- **Opening a PR.** Use when the user asks to open or submit a PR, or a playbook explicitly requires it for the requested outcome. Completing a local change alone does not authorize creating or publishing a PR.

@@ -17,8 +17,8 @@
 3. Plan the fix from the trace. 若跨函数边界，先跑 `dev`（设计阶段）。 Delegate implementation to a subagent using your configured perf-issue model (default `强推理模型（WorkBuddy 自动选定）`). Pick each subagent's reasoning level and fast or standard speed for the job, per the Subagents section. Review the diff. Capture a post-fix trace.
    Apply the **sequence-verifiable-units** entry in the **principles** skill, verifying each attempt before trying the next.
 4. Parse and compare the artifacts (JSON to sqlite, diff). "Inconclusive" or wrong-surface is not a pass. Flag it.
-5. Cite the measurement in the PR.
-6. Run **Opening a PR**.
+5. Record the measurement in the report, and cite it in the PR if the user asked to publish the fix.
+6. If the user asked to publish the fix, run **Opening a PR**.
 
 For sustained improvement against a metric rather than a one-off fix, use the Hillclimb playbook (`playbooks/hillclimb.md`).
 

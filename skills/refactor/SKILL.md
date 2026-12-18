@@ -706,7 +706,7 @@ Replace null checks with a default object. **Smell:** Repeated `if (x == null)` 
 | Method is too complex to step through | Use Replace Method with Method Object. Turn the whole method into a class where each step can be extracted. |
 | Refactoring across a large codebase | Extract a micro-service or module boundary first. Then refactor within the boundary. "There is a refactoring for everything except too many refactorings." |
 | IDE automated refactoring available | Use it. Modern IDEs can safely rename, extract method, introduce variable, etc. Only do it manually when the IDE can't. |
-| Undo needed | `git stash` or `git reset --hard` back to last commit. Small commits make this painless. |
+| Undo needed | Review the diff and restore only paths changed by this refactoring. Use `git reset --hard` only in a disposable worktree after confirming it contains no unrelated work. |
 
 ---
 

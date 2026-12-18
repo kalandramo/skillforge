@@ -15,6 +15,19 @@ user-invocable: true
 2. **一个状态源，两本账各司其职。** `.dev/run.json` 记**流程状态**（走到哪个阶段、验收标准、本轮假设），`.dev/results.tsv` 记**判定账本**（每轮指标与判决，由 `loop` 维护）。恢复时读 `run.json`，引用指标时读 `results.tsv`，两者不互相覆盖。
 3. **内层循环，不是批量队列。** 本技能对**同一个需求**迭代 N 轮（实现 → 门禁 → 审阅 → 判定）。一次只做一条需求；批量多任务、按依赖图并行编排不在本技能范围内。
 
+## 快速通道
+
+默认按风险选择最短闭环。快速通道只减少重复编排，不减少验收标准对应的代码验证；非本轮判据的可选 race / benchmark 可以延后。满足以下任一条件时设 `run.json.execution_mode = "fast"`：用户明确要求直接实现；已有 PRD / SPEC 或可复现的 bug；本轮不新增包、依赖、公共接口、架构方向、认证 / 授权、数据迁移或并发语义。无法确定时使用 `standard`。
+
+快速通道的规则：
+
+- 阶段 1 不提选择题，也不等文档确认；把可逆假设写入 `run.json` 和报告。涉及产品取舍、破坏性变更或外部发布仍需用户决定。
+- 阶段 0a 复用未变化的架构契约缓存，只对当前改动执行覆盖度与层内方向检查；契约输入变了才重新生成或完整验证。
+- 阶段 5 首轮绿灯后做一次完整独立审阅。后续轮次只有在新增文件、依赖、公共接口、架构边界、并发 / 安全语义或上轮存在 blocking 时才再次完整审阅；其余轮次做针对变更点的本地核验并记录跳过理由。
+- 阶段 7 对单轮绿灯、无回滚、无门禁失败、无审阅发现且没有设计文档的任务走快速收尾，不展开空的经验候选扫描；只检查六类源是否含相关证据，报告仍登记文档同步为"无设计文档可核对"，并列出检查过的证据源与未执行项。
+
+快速通道不改变 `go-gate`、`ts-gate`、`loop` 的退出码判定，也不跳过用户明确要求的 benchmark、race、文档同步或发布。
+
 ## 与现有技能的关系
 
 **编排层（本技能）** 决定"做什么、做到什么程度"；**能力层** 只被按需调用，不参与流程决策。
@@ -32,14 +45,14 @@ dev（本技能，内层循环）
   ├─ 阶段3 实现     → 先看层表再动手；modern-go 索引（仅 .go）；typescript 纪律（仅 .ts/.tsx）；
   │                   modern-web-guidance 按需检索（UI / CSS / 客户端 JS，非 typescript 替代品）
   ├─ 阶段4 门禁     → gate-all 分发器按本轮改动文件并集触发 go-gate / ts-gate（都改就都跑），是验证与指标的唯一来源
-  ├─ 阶段5 审阅     → 独立子代理读 diff + 契约 + 覆盖结论；越界（arch_drift）blocking，同层横向依赖（intra_layer）需用户裁决
+  ├─ 阶段5 审阅     → 按风险执行独立子代理或定向本地核验；越界（arch_drift）blocking，同层横向依赖（intra_layer）需用户裁决
   ├─ 阶段6 判定     → loop（epsilon 比较、keep/revert、停止条件）
   └─ 阶段7 收尾     → 对账设计文档与全局契约；默认停在分支，用户明确要求时才推送或开 PR
 ```
 
 三者职责严格分离，任何一种都不能替代另一种：`go-gate` 回答"这版对不对"，`loop` 回答"这版要不要留、还继续吗"，`dev` 回答"接下来做什么"。判据与验证分离后，加一门语言只需照着同一份契约再写一个门禁脚本（`ts-gate` 就是这么来的），判定逻辑不动。
 
-上游 goal-workflow 的 `review-it` 依赖宿主内置的 `/review` 类命令。WorkBuddy / ZCode / Qoder / Trae CN 都没有；Codex 有（`/review` 与 `codex review`），但它只按优先级列问题，没有本仓库的判定契约（blocking 逐条验真、发现必须带运行证据、越界一律 blocking），五家宿主行为会因此不一致，所以本仓库仍不收录它。本技能因此内置"自包含审阅"（阶段 5）：派独立子代理读 diff，不依赖任何外部命令，五个宿主走同一条路径。
+上游 goal-workflow 的 `review-it` 依赖宿主内置的 `/review` 类命令。WorkBuddy / ZCode / Qoder / Trae CN 都没有；Codex 有（`/review` 与 `codex review`），但它只按优先级列问题，没有本仓库的判定契约（blocking 逐条验真、发现必须带运行证据、越界一律 blocking），五家宿主行为会因此不一致，所以本仓库仍不收录它。本技能因此内置"自包含审阅"（阶段 5）：完整审阅派独立子代理读 diff，不依赖任何外部命令；快速通道的后续轮次允许主会话做同格式的定向核验。
 
 ### 指导原则（参考 `principles` 技能）
 
@@ -85,7 +98,7 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 
 ## 阶段 0：把需求变成判据
 
-在任何编辑之前完成，产出写入 `.dev/run.json` 并向用户复述一次。
+在任何编辑之前完成，产出写入 `.dev/run.json` 并向用户复述一次。同步写入 `execution_mode`、`mode_reason`，以及可复用契约的输入指纹。
 
 ```json
 {
@@ -95,6 +108,8 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
   "base_branch": "master",
   "branch": "dev/add-lru-cache",
   "stop_after": null,
+  "execution_mode": "standard",
+  "mode_reason": "默认；存在架构与公共接口不确定性",
   "doc_path": null,
   "rounds_max": 5,
   "rounds_done": 0,
@@ -109,6 +124,11 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
         "evidence": "archgate 的 forbiddenImports 无 host/* 作为 key",
         "disposal": "依 docs/设计契约.md §5.8：host/* 之间允许互相 import，本轮不改契约" }
     ],
+    "checked_at": "2026-11-13T16:00:00+08:00",
+    "checked_branch": "dev/add-lru-cache",
+    "checked_rev": "abc1234",
+    "inputs": ["AGENTS.md", ".arch.json"],
+    "inputs_fingerprint": "sha256:...",
     "intra_conflicts": [
       { "pkg": "controlplane", "group": "host", "snapshot": ".dev/intra-before.txt" }
     ]
@@ -154,6 +174,8 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 
 **详细规则按需加载**：形态判定表、`--init` / `--evidence` / `--verify` 的生成与自检、`--blind-spots` 覆盖度处置、`--intra` 层内方向、向用户复述格式，在 `references/arch-contract.md`。判定需要认领或生成契约后、动手之前完整读一遍。**不得因为"我记得规则"而跳过读取**——上面的硬约束每次都可见，细则以该文件为准；两处冲突时以上面正文为准。
 
+**契约缓存**：若 `run.json.arch_contract.verify == "pass"`，且 `checked_branch` 等于当前分支、`checked_rev` 对应的契约输入版本仍有效、`inputs_fingerprint` 与当前 `AGENTS.md`、原生判定文件或 `.arch.json` 一致，则不重复执行 `--init` / `--evidence` / `--verify`；只对当前改动执行覆盖度检查（`--blind-spots --governed @config --changed-only`）与必要的 `--intra`，并更新当前改动快照。`checked_rev` 用于定位契约输入版本，不要求等于当前 `HEAD`。任一输入缺失、指纹变化、契约文件被修改，或缓存来自不同分支时，回到完整 0a。缓存只能跳过重复读取，不能跳过当前改动的覆盖度和层内方向检查。
+
 ## 阶段 0.5：存量模块诊断（可选；改造类需求，或 arch 报警后）
 
 **触发条件**（满足任一，两者共用"每需求最多 1 次"的额度）：
@@ -180,7 +202,9 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 
 ### 1a. 提问消歧（写文档之前）
 
-先澄清需求再动笔，不要自行决定。按需求复杂度提 2–8 个**选择题**（每题带 A/B/C/D 选项，用户可用"1A, 2C"速答）；能从用户原始输入里看出的维度直接跳过，不为凑数提问。简单功能 2–3 题，典型功能 3–5 题，多角色/跨系统的复杂功能 6–8 题。一次只问一个问题或一批选择题，等用户回答后再进入 1b。
+当 `execution_mode == "fast"` 且没有产品取舍、破坏性变更或架构方向决策时，跳过选择题，把可逆假设写入 `run.json` 和文档，不因流程形式阻塞。若存在这些决策，只询问相关问题，不为文档完整性额外提问。
+
+未命中快速通道时，先澄清需求再动笔，不要自行决定。按需求复杂度提 2–8 个**选择题**（每题带 A/B/C/D 选项，用户可用"1A, 2C"速答）；能从用户原始输入里看出的维度直接跳过，不为凑数提问。简单功能 2–3 题，典型功能 3–5 题，多角色/跨系统的复杂功能 6–8 题。一次只问一个问题或一批选择题，等用户回答后再进入 1b。
 
 **逃生口**：用户说"你定"/"按常规"/"跳过提问"时，按合理假设直接写，不阻塞；但必须把所有自行做的假设列进文档的"待解问题"章节，让用户事后能看到并纠正。**涉及破坏性变更或难以回退的方向决策不得跳过确认**——这类决策必须拿到用户明确答复才动笔。
 
@@ -199,9 +223,11 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 
 **中文路径兼容**：Git 默认会把中文路径显示为转义字节序列；需要可读输出时用 `git config core.quotepath false`（仓库级配置，属于本机便利设置不入库）。所有涉及文档路径的 shell 变量**必须加双引号**（`"$doc_path"`、`"$md_path"`），包括读取、校验与回写；不得把路径裸拼进命令行。切片文档 `.dev/tasks/<id>.md` 仍用英文 slug——它在 `.dev/` 内、不入库，是过程产物，与本条无关。
 
-**详细规范按需加载**：文档的专有名词写法（术语表三件套、首次出现带中文译文）、三大部分细则（九段产品需求 / Go proposal 风格取舍 / 分级实现契约）与写完后的质量闸门，在 `references/design-doc.md`。阶段 1 判定"不跳过"之后、动笔之前完整读一遍；写完必须回读该文件的「文档质量闸门」逐条自检，任一不满足就重写对应段落。**不得因为"我记得规则"而跳过读取**——上面的命名规则每次都可见（硬约束），细则与闸门以该文件为准；两处冲突时以上面正文为准。
+
 
 ### 1c. 确认闸门
+
+`execution_mode == "fast"` 且设计阶段只记录可逆实现假设时，不等待确认，自动进入下一阶段；`stop_after=design` 或存在产品、破坏性、架构方向决策时仍保留确认闸门。
 
 文档落盘后**向用户呈现并请求确认**。确认的语义随 `stop_after` 变化：
 
@@ -299,7 +325,7 @@ bash <skills_root>/modern-go/scripts/modern_index.sh --section <起始行>
 
 ### 4. 门禁
 
-按本轮改动的语言选门禁，**不要两种都跑**——另一语言的门禁会全量扫描无关代码，既慢又引入噪声。
+按本轮改动文件分发门禁，只跑命中的语言；同时改 Go 与 TS/JS 时两个门禁都跑，未命中的语言不跑，避免全量扫描无关代码。
 
 `<skills_root>` 是"装着这些技能的目录"，按宿主不同而不同，**不要拼成 `<plugin_root>/skills/`**——Codex 的技能根目录本身就是 skills 目录，多一层就找不到脚本：
 
@@ -347,12 +373,21 @@ bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
   - 原因是"仓库无 `.arch.json`，无架构契约可判" → **这是 0a 漏做，不是通过**：回阶段 0a 先查原生判定、再按形态生成并过 `--verify`（只允许回跳 1 次），再重跑门禁。
   - 0a 已登记"不落契约"的例外（用户要求不动 / 非 Go）→ 允许带着 skip 继续，报告必须写"未判定分层（原因）"。
 - `arch` 阶段 skip 原因是缺 python3 → 环境问题，报告"未判定分层（缺 python3）"，不得声称"架构没问题"。
+- `execution_mode == "fast"` 且本轮不是性能目标时，默认不带 `--race` / `--bench`，先跑构建、静态检查、架构判定和测试；用户明确要求、验收标准包含，或阶段 7 最终验收需要时再补跑。`perf` 轮、用户明确要求的 race/benchmark 不得省略。
 - 门禁失败 → 当场记 `gatefail`（见阶段 6），回 3b 修；**是否停止只看 `loop next` 的 `STOP:gate_failures`**，不在这里自行数轮数。连续失败意味着方向假设错误，换参数重试无效。
 - 阶段 0 声明要做性能优化时：Go 项目 `--bench` 是强制的；TS 项目的 `--bench` **不产出 metric**，此时本轮不得标记为 `perf`，只能标 `feature` 或 `refactor`。
 
 ### 5. 审阅（独立子代理）
 
-派发一个**独立上下文**的子代理，输入五样：`git diff <base>...HEAD`、验收标准清单、本轮假设、**项目全局契约**（`AGENTS.md` 架构条目 + 原生判定口径如 `forbiddenImports`，或 `.arch.json` 的层表与 allow 矩阵）、**契约覆盖结论**（`blind_spots` 与 `.dev/intra-before.txt`）。契约必须真实存在——若此处三者皆无，说明阶段 0a 漏做，回 0a 处理，不要让子代理"凭常识判断分层"。要求其输出 JSON：
+先判审阅级别，再决定是否派发子代理：
+
+- `full`：首轮门禁通过；新增文件、包、依赖、公共接口或架构边界；改认证、授权、数据迁移、并发语义；上轮有 blocking；或用户明确要求独立审阅。
+- `targeted`：仅限 `execution_mode == "fast"` 的后续轮次，且本轮只修上一轮门禁或审阅发现、改动文件集合未扩展、没有新边界。主会话读取 diff、相关调用路径和失败用例，输出同样的 JSON，并记录 `review_mode=targeted`。
+- `skip`：只有本轮没有代码变化（例如只更新报告或文档）时可用，报告写明原因。
+
+`standard` 默认每轮 `full`；无法确定时用 `full`。`full` 审阅派发一个**独立上下文**的子代理，输入五样：`git diff <base>...HEAD`、验收标准清单、本轮假设、**项目全局契约**（`AGENTS.md` 架构条目 + 原生判定口径如 `forbiddenImports`，或 `.arch.json` 的层表与 allow 矩阵）、**契约覆盖结论**（`blind_spots` 与 `.dev/intra-before.txt`）。契约必须真实存在——若此处三者皆无，说明阶段 0a 漏做，回 0a 处理，不要让子代理"凭常识判断分层"。要求其输出 JSON：
+
+每轮把 `review_mode` 与选择理由写入 `run.json.history[round]` 和报告；`targeted` / `skip` 必须写出复用的上一轮证据或跳过条件。
 
 ```json
 {
@@ -456,6 +491,8 @@ bash $LOOP next     # CONTINUE <n> | STOP:target | STOP:no_improve | STOP:gate_f
 
 ### 完整收尾分支（`stop_after == null`）
 
+**快速收尾**：满足 `execution_mode == "fast"`、只完成 1 轮、无回滚、无门禁失败、阶段 5 为 `clean`、没有设计文档且没有 `doc_path` 时，先做机械预检：六类源只检查相关证据（`results.tsv` 查 `revert` / `rollback`，门禁目录查失败日志，`loop next` 查 `STOP:*`，审阅查 blocking，待解问题查被推翻的假设，工具记录查环境异常）。相关证据为空时不展开读取；只有任一源命中、存在审阅发现，或轮数超过 1 时才进入完整的经验沉淀三步。否则报告写明"已检查六类源，相关证据均为空；无经验候选"，不询问 AGENTS.md 写入。报告仍保留验收、门禁、审阅和未执行项。
+
 1. 确认工作树干净：`git status --porcelain` 为空（`.dev/` 除外）。
 2. **不推送、不合并、不创建 PR**，除非用户明确要求。
 3. 生成 `.dev/REPORT.md`：
@@ -465,6 +502,8 @@ bash $LOOP next     # CONTINUE <n> | STOP:target | STOP:no_improve | STOP:gate_f
 
 代码基线：<branch>@<rev>
 <!-- 由 git rev-parse --abbrev-ref HEAD 与 git rev-parse --short HEAD 取得。报告内所有代码坐标按此基线冻结；历史坐标失效也不回填，复现时 checkout 该 rev -->
+
+执行模式：<fast | standard>（原因：<mode_reason>）
 
 ## 平台知识检索
 <!-- 涉及 UI / CSS / 客户端 JS 时必填；非前端任务写"不适用" -->
@@ -480,8 +519,8 @@ bash $LOOP next     # CONTINUE <n> | STOP:target | STOP:no_improve | STOP:gate_f
 |---:|---:|---:|
 
 ## 每轮
-| 轮次 | 目标 | 假设 | 门禁 | 判决 | commit |
-|---:|---|---|---|---|---|
+| 轮次 | 目标 | 假设 | 门禁 | 审阅模式 | 判决 | commit |
+|---:|---|---|---|---|---|---|
 
 ## 审阅处置
 - 采纳 N 条 blocking（已验证），拒绝 M 条（理由）

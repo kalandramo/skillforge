@@ -14,7 +14,7 @@
 5. Fix every flagged tell: drop single-sided color borders (`side-tab`), replace Inter / system fonts (`overused-font`), open up type hierarchy (`flat-type-hierarchy`), drop cream backgrounds (`cream-palette`), tame em-dash density (`em-dash-overuse`, advisory), cut marketing buzzwords. Legitimate brand choices get an ignore: `npx impeccable ignores add-value overused-font Inter --reason "Brand font"`.
 6. Re-run `npx impeccable detect` until clean (or only defensible advisories remain). "Inconclusive" or wrong-surface is not a pass.
 7. If the design is contested, `interrogate` before shipping.
-8. Run **Opening a PR**.
+8. If the user asked to publish the change, run **Opening a PR**.
 
 **Reply:** what you built/reviewed, the impeccable findings before/after, what you chose and why, open decisions.
 
