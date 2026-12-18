@@ -108,7 +108,9 @@ python3 $S --root . --verify                  # 写完自检，必须过
 - 某层前缀匹配不到任何包 → FAIL：规则永不触发，多半路径写错
 - 一个包同时命中多个层 → FAIL：`layer_of` 取最长前缀，但语义已经含糊
 - `strict.require_layer_under` 的路径下没有任何包 → FAIL：路径写错
-- 有包不属于任何层、`forbid.to` 在现有 import 里一个都没命中 → WARN
+- 有非 main 包不属于任何层 → FAIL；main 包不参与可导入的层间判定；`forbid.to` 在现有 import 里一个都没命中 → WARN
+
+契约文件（`.arch.json` / `.arch.base.json`）发生改动时，`gate-all` 也会触发 Go 门禁。
 
 `arch` 阶段默认先跑 `arch_verify` 再跑增量判定（契约自检与本次改动无关，不做增量）；`ARCH_VERIFY=0` 或 `--skip arch_verify` 可关。
 
@@ -128,7 +130,7 @@ python3 .../check-arch.py --root . --blind-spots --governed @config --changed-on
 
 输出按顶层分组聚合，因为盲区几乎总是成组出现（整层没规则，而不是零散几个包）。
 
-**层内方向（`--intra`）——七层管不到的地方。**
+**层内方向（`--intra`）——七层管不到的地方。`--intra` 输出事实，不替团队决定方向；dev 对本轮涉及组必须执行并登记新增冲突。**
 
 "依赖只向下"在**同一层内部**没有定义。而 Go 的 import cycle 由编译器兜住（`go list` 遇环直接失败），所以"查环"在 Go 里是死判据——真正的问题是**没有环、方向却互不一致**：
 
@@ -192,7 +194,7 @@ python3 scripts/check-arch.py --intra --within telemetry,controlplane,host
 
 `--require-arch` 把"缺 `.arch.json`"从 skip 变成 fail（退出码 1）。默认不加，是为了让未接契约的老项目仍能跑门禁；`dev` 循环会带上它，因为那一侧已经规定"无契约就当场生成"——没有契约还报绿，等于把没做的判定说成做过了。
 
-`--native-arch PATH` 是另一种合法形态：项目已有 `internal/archgate` / `depguard` / `scripts/check-arch*` 之类的权威判定时，`arch` 段跳过并打印"原生契约 … 由调用方直接判定"，不生成第二份 `.arch.json`。它与 `--require-arch` **互斥**（同时给出时原生判定优先并告警）。判定本身不由本脚本重做——调用方必须直接跑那个测试/脚本，否则就是把"跳过了"说成"判过了"。
+`--native-arch PATH` 是另一种合法形态；PATH 必须指向仓库内已存在的原生判定目录或文件：项目已有 `internal/archgate` / `depguard` / `scripts/check-arch*` 之类的权威判定时，`arch` 段跳过并打印"原生契约 … 由调用方直接判定"，不生成第二份 `.arch.json`。它与 `--require-arch` **互斥**（同时给出时原生判定优先并告警）。判定本身不由本脚本重做——调用方必须直接跑那个测试/脚本，否则就是把"跳过了"说成"判过了"。
 
 **原生声明优先于 `.arch.json` 文件**：只要传了 `--native-arch`，本脚本一律不读契约，即使仓库里还留着一份。残留时打印 warn 说明本次不读它——这是有意设计，不是忽略参数：两套规则并存时若拿旧契约的绿给原生判定背书，就是最隐蔽的真空绿。看到 warn 后核实那份契约是否还有用，移走或删除，别留给下一轮误用。
 

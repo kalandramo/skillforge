@@ -7,7 +7,7 @@
 # 在这里加一个分支，dev 的调用行不用改。
 #
 # 触发规则（按 git diff 的文件名，非按项目类型）：
-#   .go / go.mod / go.sum            → go-gate
+#   .go / go.mod / go.sum / .arch.json / .arch.base.json / AGENTS.md → go-gate
 #   .ts .tsx .js .jsx .mts .cts .mjs .cjs → ts-gate
 #   两者都改 → 都跑；任一失败即失败。都不涉及 → 不跑门禁，明确报告"本轮无门禁覆盖的语言"。
 #   这条规则堵住的是"Go 后端 + TS 前端单仓库同时改两边，择一只跑一边"的漏检。
@@ -33,7 +33,8 @@
 #
 # 用法：
 #   gate-all.sh --root DIR [--base REV] [--json] [--dry-run]
-#               [--require-arch] [--native-arch PATH] [--bench[=PAT]]
+#               [--require-arch] [--native-arch PATH] [--arch-config FILE]
+#               [--bench[=PAT]]
 #               [--metric-line] [--metric-name NAME] [--race] [--allow-mod-changes]
 #               [--skip-go a,b,c] [--build] [--bench-ts] [--allow-dep-changes]
 #               [--skip-ts a,b,c]
@@ -46,6 +47,7 @@ JSON=0
 DRY_RUN=0
 GO_REQUIRE_ARCH=0
 GO_NATIVE_ARCH=""
+GO_ARCH_CONFIG=""
 GO_BENCH=""
 GO_METRIC_LINE=0
 GO_METRIC_NAME=""
@@ -73,6 +75,8 @@ while [ $# -gt 0 ]; do
     --require-arch)      GO_REQUIRE_ARCH=1; shift ;;
     --native-arch)       GO_NATIVE_ARCH="${2:-}"; shift 2 ;;
     --native-arch=*)     GO_NATIVE_ARCH="${1#*=}"; shift ;;
+    --arch-config)       GO_ARCH_CONFIG="${2:-}"; shift 2 ;;
+    --arch-config=*)     GO_ARCH_CONFIG="${1#*=}"; shift ;;
     --bench)             GO_BENCH="."; shift ;;
     --bench=*)           GO_BENCH="${1#*=}"; shift ;;
     --metric-line)       GO_METRIC_LINE=1; shift ;;
@@ -154,8 +158,13 @@ if [ "$GIT_OK" -eq 1 ]; then
     [ -n "$f" ] || continue
     case "$f" in
       *.go|go.mod|go.sum) HAS_GO=1; GO_N=$((GO_N + 1)) ;;
+      .arch.json|.arch.base.json|AGENTS.md)
+        HAS_GO=1; GO_N=$((GO_N + 1)) ;;
       *.ts|*.tsx|*.js|*.jsx|*.mts|*.cts|*.mjs|*.cjs) HAS_TS=1; TS_N=$((TS_N + 1)) ;;
     esac
+    if [ -n "$GO_ARCH_CONFIG" ] && [ "$f" = "$GO_ARCH_CONFIG" ]; then
+      HAS_GO=1; GO_N=$((GO_N + 1))
+    fi
   done < "$CHANGED_LIST"
   rm -f "$CHANGED_LIST"
   CHANGE_SCOPE="按 ROOT 内的 git 改动"
@@ -211,6 +220,7 @@ if [ "$RUN_GO" -eq 1 ]; then
   [ -n "$BASE" ] && args+=(--base "$BASE")
   [ "$GO_REQUIRE_ARCH" -eq 1 ] && args+=(--require-arch)
   [ -n "$GO_NATIVE_ARCH" ] && args+=(--native-arch "$GO_NATIVE_ARCH")
+  [ -n "$GO_ARCH_CONFIG" ] && args+=(--arch-config "$GO_ARCH_CONFIG")
   [ -n "$GO_BENCH" ] && args+=(--bench="$GO_BENCH")
   [ "$GO_METRIC_LINE" -eq 1 ] && args+=(--metric-line)
   [ -n "$GO_METRIC_NAME" ] && args+=(--metric-name "$GO_METRIC_NAME")

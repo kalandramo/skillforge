@@ -53,8 +53,8 @@
   - 非层目标（标准库、第三方库）：只受 forbid 约束。
   - forbid 的 from 可以是层名，也可以是包路径前缀；to 支持尾部 `*` 通配。
   - ignore 里的包不检查、也不作为违规目标。
-  - strict.require_layer_under 里的路径前缀下，任何**不属于任何层**的新包都算违规
-    （架构漂移最常见的起点是"又加了一个没人分层的新包"）。该键可选。
+  - 任何非 main 包都必须属于某个层；strict.require_layer_under 仍用于校验
+    契约覆盖范围和路径是否写错。
   - 只统计非测试 import（go list .Imports），测试包可自由 import 基础设施。
 
 初稿生成（--init）：
@@ -214,7 +214,56 @@ def go_list(root):
         pkg_dir = parts[1]
         imports = parts[2].split() if len(parts) > 2 and parts[2] else []
         pkgs.append((pkg, pkg_dir, imports))
-    return pkgs
+    return merge_source_packages(root, pkgs)
+
+
+def source_imports(path):
+    """读取非测试 Go 源文件的 import 字符串，覆盖未启用的 build-tag 文件。"""
+    imports = set()
+    try:
+        names = sorted(n for n in os.listdir(path)
+                       if n.endswith(".go") and not n.endswith("_test.go"))
+    except OSError:
+        return imports
+    single = re.compile(r'^\s*import\s+"([^"]+)"')
+    block = re.compile(r'^\s*import\s*\((.*?)\)', re.MULTILINE | re.DOTALL)
+    quoted = re.compile(r'"([^"]+)"')
+    for name in names:
+        try:
+            with open(os.path.join(path, name), "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        match = single.search(text)
+        if match:
+            imports.add(match.group(1))
+        for group in block.findall(text):
+            imports.update(quoted.findall(group))
+    return imports
+
+
+def merge_source_packages(root, listed):
+    """把默认 go list 看不见的 build-tag 包纳入架构判定。"""
+    mod = module_path(root)
+    by_dir = {os.path.realpath(d): [p, os.path.realpath(d), set(imps)] for p, d, imps in listed}
+    skip = {".git", ".dev", "vendor", "node_modules", "testdata"}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        if "go.mod" in filenames and os.path.realpath(dirpath) != os.path.realpath(root):
+            dirnames[:] = []
+            continue
+        gofiles = [n for n in filenames if n.endswith(".go") and not n.endswith("_test.go")]
+        if not gofiles:
+            continue
+        absdir = os.path.realpath(dirpath)
+        imports = source_imports(dirpath)
+        if absdir in by_dir:
+            by_dir[absdir][2].update(imports)
+            continue
+        rel = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        pkg = mod if rel == "." else mod + "/" + rel
+        by_dir[absdir] = [pkg, dirpath, imports]
+    return [(p, d, sorted(imps)) for p, d, imps in by_dir.values()]
 
 
 def changed_dirs(root, base):
@@ -242,7 +291,7 @@ def changed_dirs(root, base):
             files.update(p.strip() for p in proc.stdout.splitlines() if p.strip())
     if not ok:
         return None
-    return {os.path.abspath(os.path.join(root, os.path.dirname(rel))) for rel in files}
+    return {os.path.realpath(os.path.join(root, os.path.dirname(rel))) for rel in files}
 
 
 def autodetect_base(root):
@@ -595,6 +644,27 @@ def check_tightened_from(root, config_path, baseline_path):
     if shrunk:
         errs.append("strict.require_layer_under 缩小了基线覆盖范围: %s（只能扩不能缩）"
                     % ", ".join(sorted(shrunk)))
+
+    def layer_owners(config):
+        owners = {}
+        for name, prefixes in config.get("layers", {}).items():
+            for prefix in prefixes:
+                owners[prefix] = name
+        return owners
+
+    old_layers = layer_owners(base)
+    new_layers = layer_owners(cfg)
+    moved = [prefix for prefix, name in old_layers.items() if new_layers.get(prefix) != name]
+    if moved:
+        errs.append("layers 改变了基线前缀的层归属: %s（--evidence 不能通过重映射层来放宽）"
+                    % ", ".join(sorted(moved)))
+
+    old_ignore = set(base.get("ignore", []))
+    new_ignore = set(cfg.get("ignore", []))
+    added_ignore = new_ignore - old_ignore
+    if added_ignore:
+        errs.append("ignore 新增了基线没有的豁免: %s（只能收紧，不能扩大豁免）"
+                    % ", ".join(sorted(added_ignore)))
     return errs
 
 
@@ -638,13 +708,19 @@ def do_verify(root, config_path, tightened_from=None):
     if len(multi) > 10:
         errors.append("… 另有 %d 个包多命中未列出" % (len(multi) - 10))
 
+    names = go_list_names(root)
     uncovered = [p for p in live if not layer_of(p, layers)]
-    if uncovered:
-        warns.append("%d/%d 个包不属于任何层（新包会绕过分层判定）" % (len(uncovered), len(live)))
-        for pkg in uncovered[:8]:
-            warns.append("  未归层：%s" % pkg)
-        if len(uncovered) > 8:
-            warns.append("  … 另有 %d 个" % (len(uncovered) - 8))
+    uncovered_non_main = [p for p in uncovered if names.get(p) != "main"]
+    if uncovered_non_main:
+        errors.append("%d/%d 个非 main 包不属于任何层（新包会绕过分层判定）"
+                      % (len(uncovered_non_main), len(live)))
+        for pkg in uncovered_non_main[:8]:
+            errors.append("  未归层：%s" % pkg)
+        if len(uncovered_non_main) > 8:
+            errors.append("  … 另有 %d 个" % (len(uncovered_non_main) - 8))
+    uncovered_main = [p for p in uncovered if names.get(p) == "main"]
+    if uncovered_main:
+        warns.append("%d 个 main 包不属于任何层（装配根不参与可导入的层间判定）" % len(uncovered_main))
 
     for rule in cfg.get("forbid", []):
         frm = rule["from"]
@@ -679,7 +755,7 @@ def do_verify(root, config_path, tightened_from=None):
     for msg in warns:
         print("  [WARN] %s" % msg)
     if errors:
-        print("  结论：契约有 %d 处必须修正 —— 这类错误不会让门禁变红，只会让它永久静默通过。" % len(errors))
+        print("  结论：契约有 %d 处必须修正 —— arch_verify 会让门禁失败，避免后续分层判定失效。" % len(errors))
         return 1
     print("  结论：契约可用%s" % ("（仍有见上 WARN，可接受但不建议长期保留）" if warns else ""))
     return 0
@@ -750,7 +826,7 @@ def do_blind_spots(root, config_path, governed_spec, exclude_spec, changed_only,
                 mode = "changed-only(%s)" % base_rev
 
     if restrict is not None:
-        touched = [p for p in candidates if os.path.abspath(pkg_dirs[p]) in restrict]
+        touched = [p for p in candidates if os.path.realpath(pkg_dirs[p]) in restrict]
         blind = [p for p in touched if not governed_by(p)]
         covered_touched = len(touched) - len(blind)
     else:
@@ -1090,6 +1166,7 @@ def main():
         die("strict.require_layer_under 必须是数组")
 
     pkgs = go_list(root)
+    package_names = go_list_names(root)
 
     restrict = None
     if args.changed_only and not args.all:
@@ -1109,14 +1186,14 @@ def main():
     for pkg, pkg_dir, imports in pkgs:
         if ignored(pkg):
             continue
-        if restrict is not None and os.path.abspath(pkg_dir) not in restrict:
+        if restrict is not None and os.path.realpath(pkg_dir) not in restrict:
             continue
         scanned += 1
         src_layer = layer_of(pkg, layers)
         allowed_layers = set(allow.get(src_layer, [])) if src_layer else set()
 
-        # 0) 未分层的新包（仅在 strict.require_layer_under 覆盖的范围内判定）
-        if src_layer is None and any(in_prefix(pkg, p) for p in require_layer_under):
+        # 0) 非 main 包必须先在契约里定层；否则本次改动的架构判据为空。
+        if src_layer is None and package_names.get(pkg) != "main":
             violations.append({
                 "pkg": pkg, "dir": pkg_dir, "imp": "",
                 "rule": "未分层：%s 不归属任何已声明的层，需先在 .arch.json 里给它定层与允许的依赖方向" % pkg,

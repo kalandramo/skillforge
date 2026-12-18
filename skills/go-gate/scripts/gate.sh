@@ -218,12 +218,29 @@ elif [ -n "$NATIVE_ARCH" ]; then
   # 原生判定优先：一旦声明，绝不读 .arch.json。否则仓库里遗留的旧契约会
   # 在两套规则并存时悄悄顶替原生判定，而且输出还是绿的——正是要防的假判据。
   [ "$REQUIRE_ARCH" -eq 1 ] && echo "  [warn] --require-arch 与 --native-arch 同时给出；原生判定优先"
-  if [ -f "$ARCH_CONFIG_ABS" ]; then
+  case "$NATIVE_ARCH" in
+    /*) NATIVE_ARCH_ABS="$NATIVE_ARCH" ;;
+    *)  NATIVE_ARCH_ABS="$ROOT/$NATIVE_ARCH" ;;
+  esac
+  NATIVE_ARCH_REAL="$(cd "$(dirname "$NATIVE_ARCH_ABS")" 2>/dev/null && pwd)/$(basename "$NATIVE_ARCH_ABS")"
+  ROOT_REAL="$(cd "$ROOT" 2>/dev/null && pwd)"
+  case "$NATIVE_ARCH_REAL" in
+    "$ROOT_REAL"|"$ROOT_REAL"/*) NATIVE_ARCH_IN_ROOT=1 ;;
+    *) NATIVE_ARCH_IN_ROOT=0 ;;
+  esac
+  if [ ! -e "$NATIVE_ARCH_ABS" ] || [ "$NATIVE_ARCH_IN_ROOT" -ne 1 ]; then
+    echo "  [FAIL] arch (原生契约路径不存在或不在仓库内: $NATIVE_ARCH_ABS)"
+    echo "         --native-arch 必须指向仓库内已存在的原生判定目录或文件。"
+    record arch fail 2 0; record arch_verify fail 2 0; FAILED=1
+  elif [ -f "$ARCH_CONFIG_ABS" ]; then
     echo "  [warn] 仓库仍有 ${ARCH_CONFIG}，但已声明原生判定；本次不读它。"
     echo "         两套分层规则并存必然漂移，请核实后移走或删除旧契约。"
+    echo "  [SKIP] arch (原生契约 $NATIVE_ARCH 由调用方直接判定，不另造 .arch.json)"
+    record arch skip 0 0; record arch_verify skip 0 0
+  else
+    echo "  [SKIP] arch (原生契约 $NATIVE_ARCH 由调用方直接判定，不另造 .arch.json)"
+    record arch skip 0 0; record arch_verify skip 0 0
   fi
-  echo "  [SKIP] arch (原生契约 $NATIVE_ARCH 由调用方直接判定，不另造 .arch.json)"
-  record arch skip 0 0; record arch_verify skip 0 0
 elif [ ! -f "$ARCH_CONFIG_ABS" ]; then
   if [ "$REQUIRE_ARCH" -eq 1 ]; then
     echo "  [FAIL] arch (缺少 ${ARCH_CONFIG}，且已声明 --require-arch：本项目必须先落契约)"

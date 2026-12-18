@@ -135,6 +135,7 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
     "checked_rev": "abc1234",
     "inputs": ["AGENTS.md", ".arch.json"],
     "inputs_fingerprint": "sha256:...",
+    "governed": ["internal/session", "internal/kernel"],
     "intra_conflicts": [
       { "pkg": "controlplane", "group": "host", "snapshot": ".dev/intra-before.txt" }
     ]
@@ -180,7 +181,7 @@ $hasBash = [bool](Get-Command bash -ErrorAction SilentlyContinue)
 
 **详细规则按需加载**：形态判定表、`--init` / `--evidence` / `--verify` 的生成与自检、`--blind-spots` 覆盖度处置、`--intra` 层内方向、向用户复述格式，在 `references/arch-contract.md`。判定需要认领或生成契约后、动手之前完整读一遍。**不得因为"我记得规则"而跳过读取**——上面的硬约束每次都可见，细则以该文件为准；两处冲突时以上面正文为准。
 
-**契约缓存**：若 `run.json.arch_contract.verify == "pass"`，且 `checked_branch` 等于当前分支、`checked_rev` 对应的契约输入版本仍有效、`inputs_fingerprint` 与当前 `AGENTS.md`、原生判定文件或 `.arch.json` 一致，则不重复执行 `--init` / `--evidence` / `--verify`；只对当前改动执行覆盖度检查（`--blind-spots --governed @config --changed-only`）与必要的 `--intra`，并更新当前改动快照。`checked_rev` 用于定位契约输入版本，不要求等于当前 `HEAD`。任一输入缺失、指纹变化、契约文件被修改，或缓存来自不同分支时，回到完整 0a。缓存只能跳过重复读取，不能跳过当前改动的覆盖度和层内方向检查。
+**契约缓存**：缓存只允许跳过重复的 `--init` / `--evidence`；每次进入 Go 门禁仍必须执行 `--verify`（原生项目执行原生命令）。`checked_branch`、`checked_rev` 与 `inputs_fingerprint` 只用于报告和定位，不得作为跳过机械校验的理由。`.arch.json` 项目执行 `--blind-spots --governed @config --changed-only`；原生项目执行 `--blind-spots --governed <arch_contract.governed> --changed-only`，其中 `governed` 必须是实际模块相对包前缀，不能直接填原生规则的逻辑 key。两种项目都按涉及组执行 `--intra`，并更新当前改动快照。`checked_rev` 用于定位契约输入版本，不要求等于当前 `HEAD`。任一输入缺失、指纹变化、契约文件被修改，或缓存来自不同分支时，回到完整 0a。缓存只能跳过重复读取，不能跳过当前改动的覆盖度和层内方向检查。
 
 ## 阶段 0.5：存量模块诊断（可选；改造类需求，或 arch 报警后）
 
@@ -366,7 +367,7 @@ bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
 
 | 项目类型 | 行为（无需再手工选择命令） |
 |---|---|
-| Go（有 `go.mod`） | 改了 `.go`/`go.mod`/`go.sum` 自动跑 go-gate：无原生判定加 `--require-arch`，有原生判定改加 `--native-arch <path>`（两个不要同时给） |
+| Go（有 `go.mod`） | 改了 `.go`/`go.mod`/`go.sum`/`.arch.json`/`.arch.base.json`/`AGENTS.md` 自动跑 go-gate：无原生判定加 `--require-arch`，有原生判定改加 `--native-arch <path>`（两个不要同时给） |
 | TS/JS（有 `package.json`） | 改了 `.ts/.tsx/.js/...` 自动跑 ts-gate；`--build` 透传给 ts-gate |
 | 两者都有 / 混合改动 | 两个都跑，任一失败即失败；JSON 的 `ok` 是总判定，`gates[].passed` 是逐门禁结果 |
 | 本轮没碰到上述扩展名 | 跳过门禁，报告写明"本轮无门禁覆盖的语言"——**不得**用模型自评代替 |
@@ -376,10 +377,10 @@ bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
 **Windows 且 PATH 无 bash**：原生路径**没有** `gate-all` 分发器，按本轮改动扩展名分别调用 `references/windows-native.md` 命令表里的两个入口——Go 用 `dev-gate.ps1`（build / vet / test / lint + python 架构判定 + bench），TS/JS 用 `dev-ts-gate.ps1`（dep_guard / typecheck / lint / test / build）；两者都改就都跑，任一失败即本轮失败，**不得**退回"按项目类型择一"。不要临时去找 Git Bash / WSL。
 
 - `--require-arch` 让"没有契约"变成门禁失败，而不是一句可忽略的 skip——它不是额外要求，只是把 0a 的产出用退出码兜住。项目已有原生架构判定（`origin=native`）时**不要带这个参数**，改带 `--native-arch internal/archgate`（或对应路径），并在 criteria 里直接跑那个原生脚本/测试；带错只会因为"没有 `.arch.json`"报一个与事实相反的红灯。
-- `--native-arch` 只声明"分层由谁判"，让 `arch` 段输出明确的 skip 原因；判定本身仍由调用方跑原生测试/脚本完成，不在门禁内重复实现。原生判定与 `go-gate` 的 `arch` 段**不要同时启用**：两套分层规则并存必然漂移（见 `go-gate` 反模式）。声明原生判定后门禁**一律不读 `.arch.json`**；仓库里若还有历史遗留的契约，会打印 warn 并说明本次不读它——核实后移走或删除，不要留着等下一轮误用。
+- `--native-arch` 只声明"分层由谁判"，让 `arch` 段输出明确的 skip 原因；传入路径必须在仓库内真实存在，判定本身仍由调用方跑原生测试/脚本完成，不在门禁内重复实现。原生判定与 `go-gate` 的 `arch` 段**不要同时启用**：两套分层规则并存必然漂移（见 `go-gate` 反模式）。声明原生判定后门禁**一律不读 `.arch.json`**；仓库里若还有历史遗留的契约，会打印 warn 并说明本次不读它——核实后移走或删除，不要留着等下一轮误用。
 - `ok=false` → 读 `log_dir/<stage>.log` 尾部，回到 3b 修复。**不得通过修改或删除测试、加 `@ts-expect-error` / `eslint-disable` 来变绿。**
 - `arch` 阶段失败（跨层依赖 / 未分层新包）→ 回 3b 把依赖方向修对；**不得**用 `--skip arch`、放宽 `allow`、往 `ignore` 加路径来变绿——那是删判据不是改代码。确需新的依赖方向时，改 `.arch.json` 并在报告"未解决"里写明理由与影响面，交用户确认。
-- `arch_verify` 失败（前缀匹配不到包 / 包多命中 / strict 路径写错）→ 错在契约不在代码：改 `.arch.json` 本身，并在报告里写明"原契约有 N 处失效规则，已修"。这类错不会让 `arch` 变红，若放着不管，之后每一轮的分层判定都是假的。
+- `arch_verify` 失败（前缀匹配不到包 / 包多命中 / 非 main 包未分层 / strict 路径写错）→ 错在契约不在代码：改 `.arch.json` 本身，并在报告里写明"原契约有 N 处失效规则，已修"。这类错不会让 `arch` 变红，若放着不管，之后每一轮的分层判定都是假的。
 - `arch` 阶段 skip 分三种，别一律当失败也别一律放过：
   - 原因含"原生契约 … 由调用方直接判定" → **正常**，前提是 `run.json.arch_contract.origin=native` 且 criteria 里那条原生命令本轮真跑了。若 `origin` 不是 `native`，说明 0a 没登记原生判定，回 0a 补登记（不是生成 `.arch.json`）。
   - 原因是"仓库无 `.arch.json`，无架构契约可判" → **这是 0a 漏做，不是通过**：回阶段 0a 先查原生判定、再按形态生成并过 `--verify`（只允许回跳 1 次），再重跑门禁。
@@ -423,7 +424,7 @@ bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
   - 门禁过、子代理报越界且坐标可验证（真实 import 越出 `allow` / `forbiddenImports`）→ 证据成立，按 blocking 修：倒转依赖，或改契约并经用户确认。门禁绿只说明契约没覆盖这条边，不给越界背书；同时把"契约未覆盖的方向"记进"未解决"。
   - 门禁红、子代理没报越界 → 门禁优先（机械判定高于印象），按阶段 4 修到绿。
   - 子代理报的越界坐标验不出（推测、只在字符串/注释里出现包名）→ 驳回该条并记录理由，不据此改代码。
-- **`intra_layer` 只对本轮落在 `blind_spots` 里的包生效。** 已经 `decided`（有裁决出处）的同层横向依赖不报——那是已知且有据的取舍，重复报它会让子代理把"合法协作"当缺陷。非空时不按 blocking 处理，而是**拿用户确认**：新增的同层横向依赖是补规则、还是改成端口注入。判它是否"新增"用 `.dev/intra-before.txt` 比对，不凭印象。
+- **`intra_layer` 对本轮涉及的组生效，不因包已被 `layers` 覆盖就跳过。** 已经 `decided`（有裁决出处）的同层横向依赖不报——那是已知且有据的取舍，重复报它会让子代理把"合法协作"当缺陷。非空时不按 blocking 处理，而是**拿用户确认**：新增的同层横向依赖是补规则、还是改成端口注入。判它是否"新增"用 `.dev/intra-before.txt` 比对，不凭印象。
 
 **区分 blocking 的两种性质**，处置方式完全不同：
 
