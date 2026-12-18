@@ -36,9 +36,11 @@ Where the transcript lives depends on the host:
 
 Take the newest candidates first. If none matches the opening prompt, pass a tight digest of the session instead.
 
-## 2. Spawn three reviewers in parallel
+## 2. Review the evidence
 
-One message, three subagent calls (WorkBuddy `Agent`; ZCode and Qoder `Task`; Codex `spawn_agent` with its `worker` or `default` agent), `subagent_type: general-purpose`, agent mode (`readonly: false`). Reviewers need MCP access to look up the tickets, chat threads, and observability traces the transcript references, and readonly strips MCPs.
+For a short transcript with no external evidence, review the durable lessons in the main session and skip the reviewer fan-out. For a longer transcript, or when the transcript points to tickets, chat, or observability data, spawn two reviewers in parallel by default. Add the third divergent reviewer only when the reviewers disagree or the user asks for a broad retrospective.
+
+One message, two or three subagent calls as selected above (WorkBuddy `Agent`; ZCode and Qoder `Task`; Codex `spawn_agent` with its `worker` or `default` agent), `subagent_type: general-purpose`, agent mode (`readonly: false`). Reviewers need MCP access to look up the tickets, chat threads, and observability traces the transcript references, and readonly strips MCPs.
 
 **Host notes.** Keep the prompt. Drop parameters your tool doesn't have. If the host has no subagent tool, run each role yourself, one after another.
 
@@ -54,7 +56,7 @@ Pass each template verbatim, substituting the transcript path or digest where ma
 
 ## 3. Synthesize
 
-One subagent call, `subagent_type: general-purpose`, model left to the host on its strongest setting, agent mode (`readonly: false`). It spot-verifies citations through MCP, and readonly strips MCPs. Pass `references/synthesizer.md` verbatim, with each reviewer's full output inlined where marked. It returns an Accepted / Rejected / Backlog list.
+If the review stayed inline and has no external citations, synthesize the result in the main session. Otherwise use one subagent call, `subagent_type: general-purpose`, model left to the host on its strongest setting, agent mode (`readonly: false`). It spot-verifies citations through MCP, and readonly strips MCPs. Pass `references/synthesizer.md` verbatim, with each reviewer's full output inlined where marked. It returns an Accepted / Rejected / Backlog list.
 
 ## 4. Structural enforcement check
 

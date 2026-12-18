@@ -27,6 +27,10 @@ This skill activates when:
 
 These five rules are non-negotiable. Violating any of them turns refactoring into reckless editing.
 
+### Fast path
+
+For a one-file rename, extract, inline, or equivalent mechanical cleanup, read only the matching technique section and run the affected package checks. Do not read this full catalog or create a multi-step branch ritual. Escalate to the full process when the change crosses packages, changes a public API, lacks a behavior check, or claims a runtime improvement.
+
 ### 1. Behavior is Preserved
 
 Only *how* the code works changes, never *what* it does. If tests existed before, they must pass after. If the refactoring introduces a behavioral change, it's not refactoring — it's rewriting.
@@ -37,7 +41,7 @@ Each change should be the smallest possible transformation that compiles and pas
 
 ### 3. Version Control is Your Friend
 
-Commit before starting. Commit after each successful step. This gives you infinite undo. Branch from a clean state so you can abandon the refactoring without consequences.
+Create one recoverable checkpoint before starting. Commit after each verifiable batch, not after every mechanical micro-step. Use a branch for cross-package or multi-round work; a clean local worktree is enough for a small reversible edit.
 
 ### 4. Tests are Essential
 
@@ -492,8 +496,8 @@ When a delegating class needs access to all of the delegate's behavior.
 
 1. **Write characterization tests** if they don't exist. These capture current behavior — they don't need to be elegant, just comprehensive enough to catch regressions.
 2. **Record a baseline** for the claimed problem: representative behavior, change spread, relevant callers, or a benchmark/profile/query count for performance work. Without a performance baseline, describe a performance idea as a candidate, not a measured improvement.
-3. **Commit** current state. Start from a clean working tree.
-4. **Create a branch** for the refactoring. Keep it separate from feature work.
+3. **Create a checkpoint** for the current state and start from a clean working tree.
+4. **Create a branch** when the refactoring crosses packages, needs multiple rounds, or must be isolated from concurrent work.
 
 ### Phase 2: Identify
 
@@ -505,12 +509,12 @@ When a delegating class needs access to all of the delegate's behavior.
 
 ### Phase 3: Refactor (Small Steps)
 
-For each step:
+For each verifiable batch, at most three tightly related mechanical edits:
 1. **Make one small change.** Address one verifiable part of the primary smell; do not bundle unrelated principle cleanups.
-2. **Compile.** The code should compile after every change.
-3. **Run tests.** All tests must pass. If they don't, you've changed behavior.
+2. **Compile.** The code should compile after the batch.
+3. **Run targeted tests.** Run the affected package first; run the full suite at the phase boundary or when the change crosses packages.
 4. **Check the seam.** A new interface, adapter, or indirection must remove real caller complexity or support an existing variation; otherwise keep the simpler design.
-5. **Commit.** Create a commit with a message like `refactor: extract validateEmail method`.
+5. **Commit** the batch when it is a reviewable unit.
 
 Repeat until the smell is resolved.
 
@@ -568,7 +572,7 @@ Repeat until the smell is resolved.
 - [ ] Edge cases are covered
 - [ ] Invalid input/state fails near its source where appropriate (Fail Fast)
 - [ ] Error, retry, transaction, and cleanup semantics remain unchanged
-- [ ] All tests pass after each step
+- [ ] Targeted checks pass after each batch; the full suite passes at the phase boundary
 - [ ] Characterization tests capture pre-refactoring behavior
 - [ ] Performance claims have comparable before/after measurements
 
@@ -628,7 +632,7 @@ Repeat until the smell is resolved.
 3. Create an instance from the old class
 4. Move fields and methods one at a time
 5. Update references in old class
-6. Test after each move
+6. Run the affected package checks after the move batch
 
 ### Inline Class Sequence
 1. Identify all callers of the target class
@@ -644,16 +648,16 @@ Repeat until the smell is resolved.
 ### Before You Touch Anything
 ```
 1. Characterization tests  →  capture what the code does now
-2. Git commit              →  save a known-good state
-3. Branch                  →  isolate refactoring from other work
+2. Checkpoint              →  save a known-good state
+3. Branch when needed      →  isolate cross-package or multi-round work
 ```
 
 ### Every Single Step
 ```
-1. One change              →  one refactoring technique
-2. Compile                 →  must compile clean
-3. Tests                   →  every test must pass
-4. Commit                  →  message: "refactor: <technique> <what>"
+1. One batch               →  one refactoring technique
+2. Targeted compile/test   →  affected scope first
+3. Seam check              →  no speculative indirection
+4. Commit when reviewable  →  "refactor: <technique> <what>"
 ```
 
 ### If Tests Break

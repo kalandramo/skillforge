@@ -82,20 +82,22 @@ user-invocable: true
 
 ### 步骤 2. 建立代码锚点
 
-派 investigator 前，先内联建好种子上下文：文件路径与行范围、关键符号（函数、类、常量）、触碰目标的最后几次提交、merge commit 里的 PR 号（subject 里的 `(#1234)` 模式）、任何关联 ticket id。跑：
+派 investigator 前，先内联建好种子上下文：文件路径与行范围、关键符号（函数、类、常量）、触碰目标的最近提交、merge commit 里的 PR 号（subject 里的 `(#1234)` 模式）、任何关联 ticket id。先跑轻量命令；只有线索不足或涉及重命名时才补完整历史：
 
-- `git blame -L <start>,<end> <file>` 取最后触碰的提交
-- `git log --follow -p -- <file>` 取穿越重命名的完整历史含 patch
 - `git log --oneline -20 -- <file>` 取近期含 PR 号的提交
+- `git blame -L <start>,<end> <file>` 取最后触碰的提交
+- `git log --follow -p -- <file>` 仅在线索不足或文件经历重命名时取完整历史含 patch
 - `git log -1 --format=%B <commit>` 抽取 PR 号
 
 再拉取任何实质提交对应的 PR 正文与讨论：`gh pr view <number> --json title,body,author,createdAt,mergedAt,labels,closingIssuesReferences,comments,reviews`。这个锚点送往每个 investigator 与 synthesizer。
 
 ### 步骤 3. 并发派 investigator
 
-**默认走完整并发调查**，目标是完整覆盖图而非最小覆盖。证伪也要记录，不跳过搜索。
+**默认走最小充分调查**，目标是回答当前 why，而不是建立完整来源图。先用 git 历史、代码注释和现有文档做一次便宜扫描；目标只涉及单次提交、单个模块或已有 PR 说明时，不派外部 investigator。
 
-**发现**：派 investigator 前，列出宿主连上的 MCP 服务器（接入 MCP 的宿主里工具名通常形如 `mcp__<server>__<tool>`）。把每个可用 MCP 映射到一类证据：
+普通 why 问题最多派 2 个 investigator，优先选最可能有答案的来源类；只有用户要求完整历史、源码与外部证据冲突，或前两类返回空且问题仍未解时才扩到 3–7 个。每个 investigator 只查一个限定范围，报告空结果和跳过理由，不为凑覆盖率扩张。
+
+**发现**：派 investigator 前，列出宿主连上的 MCP 服务器（接入 MCP 的宿主里工具名通常形如 `mcp__<server>__<tool>`）。只映射与当前问题相符的证据类，不为未命中的来源建立空任务：
 
 1. 源码历史（source control）
 2. 问题 / ticket 追踪
@@ -107,7 +109,7 @@ user-invocable: true
 
 源码历史永远通过 git 与 `gh` 可用。其余六类按 MCP 名、服务器说明、工具名、资源描述归类；一个 MCP 能归多类时取其主要证据类。模棱两可的记进覆盖图。
 
-每类有匹配 MCP 就派一个 investigator，全部在一条消息里并发，每个独占一个工具 / MCP。不要令一个 agent 覆盖多个 MCP。`model`：留空，由宿主自动选定。
+每类有匹配 MCP 且在本轮预算内才派 investigator，全部在一条消息里并发，每个独占一个工具 / MCP。不要令一个 agent 覆盖多个 MCP。`model`：留空，由宿主自动选定。
 
 每个 investigator 的 prompt 是 `references/investigator-prompt.md` 填好，外加：
 
@@ -125,10 +127,12 @@ user-invocable: true
 6. **Error / exception tracking**（Sentry、Rollbar、Bugsnag、Airbrake 等）。最强：*催生防御性或纠正性代码的特定异常与错误轨迹*，catch、null guard、type check、retry 及其它防御代码最强。
 7. **Product analytics warehouse**（Databricks、Snowflake、BigQuery、ClickHouse、dbt、Redshift 等）。最强：*塑造代码的产品与数据现实*，flag-gated 代码、实验驱动 ship、数据迁移、"这个数字哪来的" 类问题最强。
 
-**何时跳过某 investigator**：仅当有**显式书面理由**写进最终 Sources Consulted。两条有效理由：
+**何时跳过某 investigator**：把跳过原因写进最终 Sources Consulted。除了无 MCP 或来源被证伪无关，再加两种低成本路径：
 
 - 本环境无该类的可用 MCP。标记为缺口而非选择："Real-time team chat skipped. No matching MCP available, so the conversational record was not searchable."
 - 来源被证伪为无关，而非"可能无关"。高门槛："Error / exception tracking skipped. Target is a build-time script with no runtime code path."
+- 现有源码历史、PR 或设计文档已经直接回答问题。写明命中的证据位置，不再重复派外部搜索。
+- 已达到本轮问题的证据预算，继续搜索不会改变结论。列出已查范围与仍未知的部分。
 
 若范围评估表明目标是单次提交、PR 描述已含完整答案，你可**仅在确认全部七类可用搜索都会冗余后**内联回答，并显式说明。应属罕见。
 

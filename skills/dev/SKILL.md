@@ -427,8 +427,8 @@ bash <skills_root>/dev/scripts/gate-all.sh --root <repo> --json [--base <rev>] \
 确需在本轮做结构改进时（即本轮目标本就是 `refactor`），按需抽取 `refactor` 的对应手法，不要整份读：
 
 ```bash
-grep -n '^### ' <skills_root>/refactor/SKILL.md    # 定位手法章节（Composing Methods / Simplifying Conditionals …）
-# 再按行号抽那一节，约 30-80 行
+grep -n '^### \|^#### ' <skills_root>/refactor/SKILL.md    # 定位手法章节（Composing Methods / Simplifying Conditionals …）
+# 再按行号抽命中的一节，约 30-80 行；不要全量读取 refactor/SKILL.md
 ```
 
 `refactor` 的"行为不变 + 小步 + 测试守门"原则与本循环的判定机制一致：结构改动的正确性由门禁（`go-gate` / `ts-gate`）的测试结果证明，而不是由审阅者声称"改完更清晰了"。

@@ -12,6 +12,8 @@ user-invocable: true
 
 Open a todolist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
 
+**Fast arena.** When there are exactly two candidates, the rubric has at most four criteria, and the task has no security or architecture risk, skip the extra cross-judge. Score both candidates in the main session, then verify the selected base. Use the full cross-judge phase for three or more candidates, contested picks, or high-risk changes.
+
 ## Phase A: Frame
 
 Every candidate gets the same prompt, so the prompt is the contract.
@@ -29,7 +31,7 @@ If a candidate produces no output, proceed with N-1 and note the dropout.
 
 ## Phase C: Cross-judge
 
-After all Phase B candidates complete, spawn one readonly judge subagent. When the host lets you choose its model, put the judge on a different model family from the parent's; when the host picks models itself, run the judge on the host default and say that the family check did not run. If the host rejects the slug you chose, fall back to its default rather than trying another one. The judge sees the rubric and the candidates by path label, scores each criterion, and recommends a base with rationale. It runs in parallel with your reading in Phase D. Don't spawn it while candidates are still writing.
+After all Phase B candidates complete, spawn one readonly judge subagent unless the fast-arena rule applies. When the host lets you choose its model, put the judge on a different model family from the parent's; when the host picks models itself, run the judge on the host default and say that the family check did not run. If the host rejects the slug you chose, fall back to the default rather than trying another one. The judge sees the rubric and the candidates by path label, scores each criterion, and recommends a base with rationale. It runs in parallel with your reading in Phase D. Don't spawn it while candidates are still writing.
 
 ## Phase D: Pick a base
 

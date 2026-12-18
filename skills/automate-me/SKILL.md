@@ -37,7 +37,7 @@ Locate the active workspace's transcripts before fanning out. Use only that work
 - **Codex:** `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. Codex files sessions by date, not by project, so scope by `session_meta.cwd` instead of by directory — `grep -l "\"cwd\":\"$PWD\"" "$HOME"/.codex/sessions/*/*/*/rollout-*.jsonl` — and read only the matches.
 - **ZCode:** sessions live in a local database rather than per-project files, so there is no transcript to mine. Skip straight to asking the user in step 2 and say why.
 
-Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Model and effort come from the host. Each slice mining subagent reads transcripts from the workspace-scoped path the parent provides, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
+Survey recent agent conversations within that scope for recurring patterns. Start with one scoped inventory and inline scan. Split the history into three parallel slices only when it spans more than two weeks, has more than ten sessions, or the inline scan cannot distinguish repeated patterns from one-offs. Model and effort come from the host. Each slice mining subagent reads transcripts from the workspace-scoped path the parent provides, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
 
 - Response preferences (length, tone, format, "dumb it down" corrections)
 - Delegation habits (subagents, models, specialized workflows, parallelism)

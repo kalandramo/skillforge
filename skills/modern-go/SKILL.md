@@ -43,12 +43,12 @@ bash scripts/modern_index.sh --section <起始行>
 
 ## Usage
 
-Invoke this skill when the user asks to modernize Go code. By default, modernize the entire project; the user may specify a file or directory instead.
+Invoke this skill when the user asks to modernize Go code. By default, modernize the changed files or the user-specified file/directory. Modernize the entire project only when the user explicitly asks for a repository-wide sweep.
 
 When invoked:
 1. Detect the project's Go version from `go.mod` (the `go` directive).
-2. Find all `.go` files in the target scope (excluding `vendor/`, `.git/`, `testdata/`).
-3. For each file, apply **all transformations for versions ≤ the project's Go version**, starting from the oldest to the newest.
+2. Find `.go` files in the target scope (excluding `vendor/`, `.git/`, `testdata/`). For a changed-file run, use the diff file list instead of walking the repository.
+3. For each file, apply only transformations that match a detected pattern. Do not scan or rewrite unrelated rules.
 4. After all transformations, print a summary of what was changed and what was skipped.
 
 If the user specifies a file or directory, limit the scope to that path.
@@ -1099,13 +1099,13 @@ The `embedlit` modernizer (gopls v0.22.0, `EmbedLitAnalyzer`) strips redundant e
 ## Operation Phases
 
 ### Phase 1: Detect
-Read `go.mod` to extract the Go version (`go 1.xx` line). If no `go.mod` is found, default to `go 1.21`.
+Read `go.mod` to extract the Go version (`go 1.xx` line). If no `go.mod` is found, stop and ask for the target version.
 
 ### Phase 2: Gather files
 Find all `.go` files in the target scope (project root, or user-specified file/directory). Exclude `vendor/`, `.git/`, and `testdata/` directories.
 
 ### Phase 3: Apply transformations
-For each `.go` file, apply all transformations for versions ≤ the detected Go version. Process files sequentially. For each file:
+For each `.go` file, apply only the indexed transformations whose patterns occur. Process files sequentially. For each file:
 1. Read the file content.
 2. Identify applicable transformations by scanning for the "Before" patterns.
 3. Apply each transformation using the Edit tool.

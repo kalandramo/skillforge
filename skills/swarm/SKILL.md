@@ -16,6 +16,8 @@ user-invocable: true
 
 Open a todolist with one entry per phase before launching anything.
 
+If the task has one or two light slices, run them inline and keep the coverage matrix in the main session. Fan out only when slices are independent, each needs separate repository or tool work, and the expected work exceeds worker startup and aggregation cost.
+
 1. Frame
 2. Fan out
 3. Aggregate

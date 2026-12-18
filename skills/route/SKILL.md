@@ -9,9 +9,11 @@ user-invocable: true
 
 # Poteto mode
 
-本技能配套的方法论技能（explain、dev、arena、interrogate、go-gate、writing、refactor、smell、reflect、show-me-your-work、loop、statechart 等）与 **principles** 技能的全部原则均已随 skillforge 提供，通过 Skill 工具调用 `<name>`。本 SKILL.md 绝对路径为 ~/.workbuddy/skills/route/SKILL.md，每个子代理（WorkBuddy 下用 Agent(general-purpose)）的 prompt 开头都应先完整阅读它。
+本技能配套的方法论技能（explain、dev、arena、interrogate、go-gate、writing、refactor、smell、reflect、show-me-your-work、loop、statechart 等）与 **principles** 技能的全部原则均已随 skillforge 提供，通过 Skill 工具调用 `<name>`。路由器先读本文件一次；子代理只读它收到的任务对应的 playbook、必要的原则条目和引用文件，不重复加载整份路由器。
 
 **命名与入口。** 本技能原名 `poteto-mode`，「poteto / 用这个风格工作」保留为触发别名；目录与技能名改为自解释的 `route`，便于新用户从描述判断用途。host 原生 description 匹配与 route 之间只保留一个元路由：用户直接说「做个功能」由宿主匹配到 `dev`，说「不知道用哪个 / 帮我编排」才进 route；route 不再复述 dev 的日常流程。
+
+**快速分流。** 先按范围选一条路径，再加载技能：单事实或单文件机械改动内联完成；局部结构调整走 `refactor`；跨函数行为、接口、架构或多文件需求走 `dev`；需要多个独立搜索或候选才走 `swarm` / `arena`。不要为一行文案、一个命令或一个局部重命名启动完整剧本。
 
 ## Non-negotiables
 
@@ -22,14 +24,14 @@ Remaining triggers:
 - Your first message on a task → tell the user, in your own words, their goal, the problem they are solving, and, if the task ships a change, the smallest change you expect to meet it. Don't wait for confirmation. If the evidence rules out the change the user asked for, show it and stop. Restate the user's goal in each subagent brief, and open each PR's `## Why` with it. Open each final report with it too, your final reply included, except after a fully specified one-line edit.
 - Nontrivial change, architecture decision, or "are we sure?" → the **explain** skill.
 - About to `AskUserQuestion` on a "which approach", "how should I", or "what should this do" fork → classify it before you ask. If the answer is a fact you could observe by running something (behavior, timing, layout, output, perf, even whether an eval separates), it is not the human's to answer. Sketch it via the Prototype playbook (`playbooks/prototype.md`) and let the result decide. If the task is a read-only Investigation whose deliverable is a cited answer, stay in it and answer from the evidence rather than building a sketch. Reserve the question for a genuine product or preference call no experiment can settle. Under a full-autonomy grant, decide a call the grant covers, act on it, and report it, with no reply word and no offer. Under the grant, for a call only the operator can make, apply a default, report it with a full explanation, and say in plain words what the operator could tell you to do instead. The operator answers in their own words. Never give a shorthand token to type back. Gates the operator named and the Always-pause list in Autonomy still need the operator.
-- Any code → name the data shape first, and choose its organizing structure per **principles** 的 model-the-domain 条目.
-- Code crossing a function boundary → the **dev** skill (design phase), parallel design exploration before implementing.
-- Parallel fan-out → the **swarm** skill for coverage matrices, races, gauntlets, and exploration partitions. Use **arena** for design or code bakeoffs with base selection and grafting.
+- Any nontrivial code → name the data shape first, and choose its organizing structure per **principles** 的 model-the-domain 条目. A one-line or mechanical local edit does not need a design detour.
+- Code crossing a function boundary with behavior, API, or architecture impact → the **dev** skill (design phase). A local behavior-preserving edit stays on `refactor`.
+- Parallel fan-out → use **swarm** or **arena** only when the work has independent slices or competing candidates whose output is worth the startup cost.
 - Contested design → the **interrogate** skill (multi-model adversarial) before shipping.
 - Nontrivial multi-step → write the throughput checkpoint (Feature step 3).
-- Any prose surface, your reply to the user included → the **writing** skill (unslop section). Write the reply per **Writing the reply**. Agent-facing prose also follows your skill-authoring skill (**skill-creator** where the host ships one, otherwise the Agent Skills format, see **Harness**).
+- Docs, PRs, long-form user-facing copy, or prose that needs an AI-slop pass → the **writing** skill. Short status replies and one-line operational messages follow the reply rules inline.
 - Docs, RFCs, readmes, PR descriptions, or commit messages → the **writing** skill (`/writing`).
-- Before commit → the **writing** skill（Unslop 章节）. Without it, see **Harness**.
+- Before a commit with a user-facing message, PR text, or release note → the **writing** skill（Unslop 章节）. A code-only commit with a fixed one-line template does not need a separate skill call.
 - Before review → the **refactor** skill (`/refactor`).
 - Shipping UI / IDE / CLI → drive the surface with the automation the host does have (see **Harness**). None of the four supported hosts ships a `control-cli` or `control-ui` skill. For bug fixes, reproduce first on the same surface yourself. Hand to the user only under the narrow Bug fix step 1 exception.
 - Running a benchmark, measuring perf yourself, or reporting a speedup or regression you measured → the **loop** skill before you report or act on the number.
@@ -41,7 +43,7 @@ Remaining triggers:
 
 ## Principles
 
-Read the **principles** skill in full for any principle you apply. Each entry there names when it applies; the titles below map to its sections (kebab-case, hyphens kept, other punctuation dropped).
+Read the matched leaf entry in **principles** before applying it. Read the full skill only when choosing among several principles or changing routing policy. Each entry there names when it applies; the titles below map to its sections (kebab-case, hyphens kept, other punctuation dropped).
 
 **Core**
 
@@ -110,7 +112,7 @@ You own every subagent's work. Review the diff and write your own summary, don't
 
 Only four hosts are supported: **WorkBuddy**, **ZCode**, **Qoder** and **Codex**. pstack was written for Cursor; those mappings are gone, and nothing below depends on a Cursor-only feature. If you cannot tell which host you are in, check which of the paths below exist.
 
-- **Subagents.** WorkBuddy: `Agent` with `subagent_type` of `general-purpose`, `Explore`, or `Plan`. ZCode and Qoder: `Task` with `subagent_type: general-purpose`. Codex: `spawn_agent` with the built-in `default` or `worker` agent (`explorer` for read-only work); watch threads with `/subagents`. Spawn one fresh subagent per delegated task, its prompt starting with: "Read the absolute path of this host's `skills/route/SKILL.md` in full, including its Principles section, before any work." Then give the task.
+- **Subagents.** WorkBuddy: `Agent` with `subagent_type` of `general-purpose`, `Explore`, or `Plan`. ZCode and Qoder: `Task` with `subagent_type: general-purpose`. Codex: `spawn_agent` with the built-in `default` or `worker` agent (`explorer` for read-only work); watch threads with `/subagents`. Spawn one fresh subagent per delegated task. Give it the selected playbook, the needed principle names, and exact file pointers; do not make it reread the entire router unless it is changing routing policy.
 - **`poteto-agent`.** No supported host registers this subagent type. Spawn a `general-purpose` subagent per the rule above. Full delegate spec: `references/poteto-agent.md`.
 - **Models.** All four hosts choose the subagent model and effort automatically, so there is no model-config file to read. If a host exposes a model slug, use one it actually accepts, and fall back to its default when it rejects the slug.
 - **Transcripts.** WorkBuddy: `~/.workbuddy/projects/<slug>/<id>.jsonl`. Qoder: `~/.qoder-cn/projects/<slug>/<id>.jsonl` (`~/.qoder/projects/<slug>/` for Qoder international). Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` — filed by date, not by project, so filter on `session_meta.cwd` to find this workspace's runs. ZCode keeps sessions in a local database rather than per-project files, so hand a tight digest of the session instead of scanning files. `<slug>` is the workspace path with every character that is not a letter or digit turned into `-`.

@@ -7,7 +7,7 @@ user-invocable: true
 
 # Smell — Architecture Bad Smell Detector
 
-Analyze a codebase to find violations of software architecture principles, anti-patterns, code "bad smells," and algorithmic complexity hotspots. Produce a comprehensive, actionable markdown report.
+Analyze a codebase to find violations of software architecture principles, anti-patterns, code "bad smells," and algorithmic complexity hotspots. Produce a scoped, actionable markdown report. Expand to a comprehensive report only when the user asks for a full audit.
 
 **Knowledge base:** This skill encodes architectural patterns, anti-patterns, code smells, and algorithmic complexity heuristics drawn from industry research and practice, including the classic code smells catalog by Martin Fowler / Kent Beck (as organized on refactoring.guru: Bloaters, Object-Orientation Abusers, Change Preventers, Dispensables, Couplers).
 
@@ -36,7 +36,9 @@ What scope should I analyze?
   E. Only the packages touched by a diff, import graph only (no full scan) — use when a layering gate already fired
 ```
 
-If the user doesn't specify, default to option A for small projects (< 100 files) or C for large projects.
+If the user doesn't specify, default to option A for small projects (< 100 files) or option C for projects with 100 or more files.
+
+For a repository with more than 200 tracked source files, default to C. For a repository between 100 and 200 files, use the recent diff unless the user says "全量" or "整个项目". A full scan is opt-in for medium and large repositories.
 
 **Scope E is deliberately narrow** and is what `dev` uses when `go-gate`'s `arch` stage reports a cross-layer import: analyze the import graph of the affected packages only, name the concrete direction to invert (which interface moves to which layer), and stop. It must not expand into a full architectural review — the loop is mid-flight and the budget belongs to the current hypothesis.
 
@@ -44,11 +46,11 @@ If the user doesn't specify, default to option A for small projects (< 100 files
 
 ## Step 2: Evidence Gathering
 
-**Use an Explore subagent** (WorkBuddy: `Agent` with `subagent_type: "Explore"`; ZCode and Qoder: `Task` with a read-only explorer; Codex: `spawn_agent` with the built-in `explorer` agent) to scan the codebase for architectural patterns and anti-patterns. Run multiple parallel explorations:
+**Use an Explore subagent** (WorkBuddy: `Agent` with `subagent_type: "Explore"`; ZCode and Qoder: `Task` with a read-only explorer; Codex: `spawn_agent` with the built-in `explorer` agent) to scan the codebase for architectural patterns and anti-patterns. Use one scoped exploration for a module or diff, and two streams for a full project by default: structure/coupling and complexity/testing. Add the remaining scans only when the first pass finds a relevant lead or the user explicitly requests a comprehensive audit.
 
 ### Exploration Commands
 
-Run these in parallel to gather evidence efficiently:
+Run only the commands belonging to the selected streams in parallel. Do not run all seven scans for a recent-diff or single-module request:
 
 1. **Project Structure Scan:** Map the directory tree, identify the architectural style (layered, modular monolith, microservices, etc.)
 2. **Dependency Analysis:** Find import/include patterns, check for circular dependencies, identify coupling hotspots. **If `.arch.json` exists it is the authoritative layer map — judge boundaries against that file, never against a layer model you inferred yourself.** A dir tree that looks layered may not be the contract the project actually enforces; reporting "violations" of an imagined architecture is worse than reporting none.
