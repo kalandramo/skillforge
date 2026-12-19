@@ -151,11 +151,11 @@ M=$(bash my_measure.sh | bash $LOOP metric --name=p99)  # 或显式指定
 
 ## 迭代钩子（可选）
 
-`.dev/hooks/after.sh` 在每次 `keep`/`record` 记账后运行：fail-open（失败不阻断，rc 记入提示），stdout 作为 `after_steer` 回给调用方。用于 agent 不该自己做的事：通知、防打转、试验日志。钩子应尽快退出（<30s）。
+`.dev/hooks/after.sh` 在每次 `keep`/`record` 记账后运行：fail-open（失败不阻断，rc 记入提示），stdout 作为 `after_steer` 回给调用方。用于 agent 不该自己做的事：通知、防打转、试验日志。钩子应尽快退出（<30s）。 它属于本机 .dev/ 运行状态，默认随整目录忽略；需要团队共享的规则或脚本必须放到仓库根的 scripts/、AGENTS.md 或 CI，不要把 .dev/hooks 当成项目契约。
 
 协议：环境变量 `LOOP_EVENT`（keep/record）、`LOOP_ITER`、`LOOP_VERDICT`、`LOOP_METRIC`、`LOOP_GOAL`、`LOOP_NOTE`、`LOOP_HYPOTHESIS`、`LOOP_NEXT_HINT`、`LOOP_ROLLBACK`、`LOOP_BEST`、`LOOP_ROUNDS_DONE`、`LOOP_STATE_DIR`、`LOOP_PROJECT`。
 
-现成示例在 `skills/loop/hooks-examples/`（anti-thrash 防打转提示、macos-notify 系统通知、learnings-journal 试验日志）：复制到被管仓库的 `.dev/hooks/after.sh` 即生效，钩子应提交到版本控制。
+现成示例在 skills/loop/hooks-examples/（anti-thrash 防打转提示、macos-notify 系统通知、learnings-journal 试验日志）：复制到被管仓库的 .dev/hooks/after.sh 即生效。钩子是本机过程资产，按项目需要复制即可，不要求提交到版本控制。
 
 ## 判定矩阵
 
