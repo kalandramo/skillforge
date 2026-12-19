@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目工程契约"
+  short_description: "建立和维护项目的 AGENTS.md、spec/ 体系、验收文档、同步与发布检查"
+  default_prompt: "初始化或审计这个项目的工程契约，建立 spec/ 文档体系并检查代码仓与文档仓同步规则。"

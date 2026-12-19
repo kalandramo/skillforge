@@ -1,7 +1,7 @@
 {
   "name": "skillforge",
   "version": "0.1.0",
-  "description": "面向 AI 辅助开发的个人技能集：单一 /dev 入口、确定性的 Go 质量门禁、与语言无关的迭代账本。共 21 个技能，判定靠脚本退出码而非模型自述。",
+  "description": "面向 AI 辅助开发的个人技能集：单一 /dev 入口、项目工程契约、确定性的 Go 质量门禁、与语言无关的迭代账本。共 25 个技能，判定靠脚本退出码而非模型自述。",
   "author": {
     "name": "Murphy",
     "url": "https://github.com/kalandramo"
@@ -21,23 +21,27 @@
   "skills": [
     "./skills/arena",
     "./skills/automate-me",
+    "./skills/design-review",
     "./skills/dev",
     "./skills/explain",
-    "./skills/figure-it-out",
+    "./skills/fleet",
     "./skills/go-gate",
     "./skills/interrogate",
     "./skills/jev-judgment",
     "./skills/loop",
     "./skills/modern-go",
-    "./skills/poteto-mode",
+    "./skills/parallel-dispatch",
     "./skills/principles",
+    "./skills/project-standard",
     "./skills/refactor",
     "./skills/reflect",
+    "./skills/route",
     "./skills/sharpen",
     "./skills/show-me-your-work",
     "./skills/smell",
     "./skills/statechart",
     "./skills/swarm",
+    "./skills/ts-gate",
     "./skills/typescript",
     "./skills/writing"
   ],

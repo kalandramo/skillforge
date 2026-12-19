@@ -7,7 +7,7 @@
 - 第一次用 → [三分钟上手](#三分钟上手)
 - 不知道该怎么说 → [常用台词速查](#常用台词速查)
 - 装不上 / 不生效 → [常见困惑](#常见困惑)
-- 22 个可触发技能 + 2 个参考技能分别干什么 → [技能速查](#技能速查)
+- 23 个可触发技能 + 2 个参考技能分别干什么 → [技能速查](#技能速查)
 
 <!-- 数量口径锚点：check-consistency.sh 读取下面这句的可触发数，与 install.sh 的 EXPECTED_SKILLS（安装数，含参考型）分别校验。改数量时两处一起改。 -->
 
@@ -22,7 +22,7 @@ git clone https://github.com/kalandramo/skillforge.git ~/code/skillforge
 bash ~/code/skillforge/install.sh
 ```
 
-脚本会自己找到你机器上装了的客户端（WorkBuddy / ZCode / Qoder / Trae CN / Codex），把 24 个技能链接进它们的技能目录——其中 22 个可触发，`principles` 与 `parallel-dispatch` 是参考型、不占触发列表但必须安装（其它技能按名引用它们）。成功的唯一判据是结尾那行 `完成：挂载 24，跳过 0，失败 0`——**不要数 `[link]` 行数**，因为 Windows 上会退成 `[copy]`，已有同名目录会记 `[skip]`，行数本来就不等于技能数。装完跑 `install.sh --check` 应输出「全部已同步」。若有个别技能被标成 `[skip]`，说明那个名字你已经装了别的东西，脚本不肯覆盖——先看[常见困惑](#常见困惑)。
+脚本会自己找到你机器上装了的客户端（WorkBuddy / ZCode / Qoder / Trae CN / Codex），把 25 个技能链接进它们的技能目录——其中 23 个可触发，`principles` 与 `parallel-dispatch` 是参考型、不占触发列表但必须安装（其它技能按名引用它们）。成功的唯一判据是结尾那行 `完成：挂载 25，跳过 0，失败 0`——**不要数 `[link]` 行数**，因为 Windows 上会退成 `[copy]`，已有同名目录会记 `[skip]`，行数本来就不等于技能数。装完跑 `install.sh --check` 应输出「全部已同步」。若有个别技能被标成 `[skip]`，说明那个名字你已经装了别的东西，脚本不肯覆盖——先看[常见困惑](#常见困惑)。
 
 Windows 且只有 PowerShell 的话，第二条命令换成 `& "$env:USERPROFILE\code\skillforge\install.ps1"`，其余不变，细节见[安装](#安装)。
 
@@ -73,7 +73,7 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 | **点名** | 输入 `/` 从列表里挑，或直接说「用 dev 做这个」 | 助手挑错了技能；或你很清楚要走哪套流程，想跳过判断 |
 | **不经过对话** | 终端里直接跑脚本，如 `bash ~/code/skillforge/skills/go-gate/scripts/gate.sh` | CI、定时任务，或只想看门禁结果不想聊天（见[直接在终端跑脚本](#直接在终端跑脚本)） |
 
-点名时写的是斜杠加技能名：`/dev`、`/go-gate`、`/explain`……22 个都支持。
+点名时写的是斜杠加技能名：`/dev`、`/go-gate`、`/explain`……23 个都支持。
 
 ## 常用台词速查
 
@@ -82,6 +82,7 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 | 我想… | 这么说 | 用到 |
 |---|---|---|
 | 从头做完一个需求 | 端到端实现这个需求 / 做个功能 / 一条龙做完 | `dev` |
+| 建立或审计项目工程契约 | 建立项目规范 / 补齐 AGENTS.md / 整理 spec / 检查文档同步和发布检查 | `project-standard` |
 | 只生成设计文档，不写代码 | 只做设计 / 出个设计文档就停 / 写设计文档 / 生成 spec | `dev`（`stop_after=design`，见[只生成设计文档](#只生成设计文档)） |
 | 跑完核对设计与实现是否一致 | 同步设计文档 / 文档和代码对一下 | `dev`（完整收尾强制执行，见[收尾的文档同步](docs/design/internal-specs.md#收尾的文档同步)） |
 | 第二次优化后回写第一次的功能文档 | 优化这个性能并同步原设计文档 / 更新之前的文档 | `dev`（需求里指定 `doc_path`，见[收尾的文档同步](docs/design/internal-specs.md#收尾的文档同步)） |
@@ -124,12 +125,12 @@ codex debug prompt-input | grep -o '<skills_instructions>.*' | head -c 500
 **它会做什么**：
 
 1. **先提问**：按复杂度问 2–8 个选择题（可"1A, 2C"速答），把需求问清楚才动笔。你说"你定"可跳过，但所有自行做的假设会记进文档的"待解问题"。涉及破坏性变更的方向必须你点头。
-2. **写一份文档**：`tasks/<中文功能名>-设计.md`（文件名与首个一级标题的中文功能名完全一致，如 `# 登录接口限流` → `tasks/登录接口限流-设计.md`），一个功能一份，开头是**术语表**（中文 / 英文缩写 / 英文全称三列，覆盖产品技术缩写、领域业务术语、项目工作流术语），正文内含三部分——**产品需求**（做什么）、**设计取舍**（为什么选这条，必含一个被弃方案及原因）、**实现契约**（怎么建，简单功能几段带过，复杂功能给到 API/SQL/测试用例映射的字段级精度）。英文专有名词首次出现必带中文译文，格式为"中文（English 缩写, English 全称）"，如"产品需求文档（PRD, Product Requirements Document）"；后文可直接用缩写，随时回查术语表。简版文档只要有专有名词也要建术语表。
+2. **写一份文档**：`spec/spec/<中文功能名>-设计.md`（文件名与首个一级标题的中文功能名完全一致，如 `# 登录接口限流` → `spec/spec/登录接口限流-设计.md`），一个功能一份，开头是**术语表**（中文 / 英文缩写 / 英文全称三列，覆盖产品技术缩写、领域业务术语、项目工作流术语），正文内含三部分——**产品需求**（做什么）、**设计取舍**（为什么选这条，必含一个被弃方案及原因）、**实现契约**（怎么建，简单功能几段带过，复杂功能给到 API/SQL/测试用例映射的字段级精度）。英文专有名词首次出现必带中文译文，格式为"中文（English 缩写, English 全称）"，如"产品需求文档（PRD, Product Requirements Document）"；后文可直接用缩写，随时回查术语表。简版文档只要有专有名词也要建术语表。
 3. **等你确认**：文档写完会呈现给你。配 `只做设计` 时确认的是文档写得对不对，确认后直接停在收尾；未配置停止时，说"继续"才放行进入实现。你说"你定"可跳过确认，但所有自行做的假设会记进"待解问题"。
 
-**文档放哪、要不要提交**：`tasks/` 在仓库根目录下，不在 `.dev/` 里，所以**天然被 git 跟踪**，团队能看到、能 review。不要搬到 `docs/`——那是稳定发布物的位置，设计文档会随实现反复修订。需要归档时由你决定，且是移动不是复制，避免两份副本漂移。
+**文档放哪、要不要提交**：功能规格放 `spec/spec/`，验收规格放 `spec/acceptance/`，二者都在仓库根目录下并由 Git 跟踪。`.dev/` 只保存单次运行状态，必须加入根目录 `.gitignore`。不要把开发中的规格放到 `docs/`，那里是稳定的用户和贡献者文档。需要归档时由你决定，且是移动或生成派生视图，避免两份副本漂移。
 
-**文件名规则**：必须中文，格式 `tasks/<中文功能名>-设计.md`，与文档内一级标题的中文功能名完全一致。仓库里已有的英文文档是历史资产，保留原名、你自己统一改名即可；但它们**不会**成为新文档的命名模板——新文档一律中文。`doc_path` 指向旧英文文档时照常对账，不报错也不自动改名。中文路径如需在 git 里可读显示，设 `git config core.quotepath false`（本机配置，不入库）。
+**文件名规则**：必须中文，功能规格格式 `spec/spec/<中文功能名>-设计.md`，验收规格格式 `spec/acceptance/<中文功能名>-验收.md`，与文档内一级标题的中文功能名完全一致。仓库里已有的英文文档是历史资产，保留原名、你自己统一改名即可；但它们**不会**成为新文档的命名模板——新文档一律中文。`doc_path` 指向旧英文文档时照常对账，不报错也不自动改名。中文路径如需在 git 里可读显示，设 `git config core.quotepath false`（本机配置，不入库）。
 
 **恢复实现**：确认设计文档后，再发一句"按这份设计继续实现"，`dev` 会从设计的下一阶段接着走，阶段 0 定的验收标准保持有效。
 
@@ -204,7 +205,7 @@ bash skills/fleet/scripts/fleet.sh cleanup                      # 只盘点，�
 先确认装在 `~/.agents/skills/`，不是 `~/.codex/skills/`——后者是旧位置。再在 Codex 里输入 `/skills` 看列表。还看不到就重启 Codex（技能在启动时扫描）。`bash install.sh --check` 能确认链接是否真的建好了。
 
 **Codex 里技能不自动触发，非要 `$名字` 才用？**
-Codex 给初始技能列表设了预算，技能多时会缩短各条 description——触发词越靠后越容易先丢。本仓库 22 个可触发技能合计约 3.1k 字符，实测在同一台装了 57 个技能的机器上仍未触发缩短；但你另外装得更多时就会。两种解法：把 `~/.codex/config.toml` 的 `skills.max_context_tokens` 调大（上限 10000），或直接用 `$dev` 点名。想确认当前状态，跑 `codex debug prompt-input` 看模型实际拿到的清单。
+Codex 给初始技能列表设了预算，技能多时会缩短各条 description——触发词越靠后越容易先丢。本仓库 23 个可触发技能合计约 3.1k 字符，实测在同一台装了 57 个技能的机器上仍未触发缩短；但你另外装得更多时就会。两种解法：把 `~/.codex/config.toml` 的 `skills.max_context_tokens` 调大（上限 10000），或直接用 `$dev` 点名。想确认当前状态，跑 `codex debug prompt-input` 看模型实际拿到的清单。
 
 **感觉它读了很多东西、变慢了？**
 技能文档加起来几千行，但设计上**从不整份加载**：`dev` 按阶段只读当下需要的部分，`modern-go` 用一个索引脚本按 Go 版本切片，只抽命中的那一节。如果还是嫌慢，改用单点技能（`go-gate`、`explain`）替掉 `dev`。
@@ -225,16 +226,18 @@ Codex 给初始技能列表设了预算，技能多时会缩短各条 descriptio
 
 这张表是查手册用的，**用起来不需要背**。技能分两层：
 
-**流程层** 决定做什么、做到什么程度，四个脚本各有唯一职责：
+**流程层** 决定做什么、做到什么程度；路由、项目契约、开发闭环和确定性判据各有唯一职责：
 
 | 技能 | 一句话 | 判据来源 |
 |---|---|---|
-| [`dev`](skills/dev/SKILL.md) | 一条需求进来，走完判据→读全局契约→诊断→设计→切片→实现→门禁→审阅→判定→收尾（强制核对文档与全局契约、按需沉淀踩坑到 AGENTS.md），内层循环 N 轮 | 调用下面三个 |
+| [`route`](skills/route/SKILL.md) | 唯一元路由：把项目规范、开发、审阅、并行和解释任务送到对应技能 | 路由规则与技能描述 |
+| [`project-standard`](skills/project-standard/SKILL.md) | 建立或审计 AGENTS.md、spec/、验收规格、代码与文档仓同步及发布检查 | 项目事实来源与检查结果 |
+| [`dev`](skills/dev/SKILL.md) | 一条需求进来，走完判据→读全局契约→诊断→设计→切片→实现→门禁→审阅→判定→收尾（强制核对文档与全局契约、按需沉淀踩坑到 AGENTS.md），内层循环 N 轮 | 调用能力层技能与下列确定性判据 |
 | [`go-gate`](skills/go-gate/SKILL.md) | Go 门禁：`mod_guard`/`build`/`vet`/`arch`（+`arch_verify` 契约自检）/`test`/`race`/`lint`/`bench`；契约由 `--init`（目录即层）或 `--evidence`（垂直切片/读文档，模型写）产出 | 进程退出码 + bench 中位数 |
 | [`ts-gate`](skills/ts-gate/SKILL.md) | TS/JS 门禁：`dep_guard`/`typecheck`/`lint`（只查改动）/`test`，可选 `build`/`bench` | 进程退出码 |
 | [`loop`](skills/loop/SKILL.md) | 记账、epsilon 比较、keep/revert、账本不变量审计、基准漂移检测、确定性停止条件（含震荡检测） | 指标数值 + 账本不变量 |
 
-四者职责不能互相替代：`go-gate` / `ts-gate` 答"这版对不对"（按改动语言择一，不要两个都跑），`loop` 答"这版要不要留、还继续吗"，`dev` 答"接下来做什么"。**加一门语言只需照同一份 JSON + 退出码契约再写一个门禁脚本，判定逻辑不动。**
+开发闭环与三个确定性判据职责不能互相替代：`go-gate` / `ts-gate` 答"这版对不对"（按改动语言择一，不要两个都跑），`loop` 答"这版要不要留、还继续吗"，`dev` 答"接下来做什么"。**加一门语言只需照同一份 JSON + 退出码契约再写一个门禁脚本，判定逻辑不动。**
 
 **能力层** 只被按需调用，不参与流程决策：
 
@@ -246,7 +249,6 @@ Codex 给初始技能列表设了预算，技能多时会缩短各条 descriptio
 | [`jev-judgment`](skills/jev-judgment/SKILL.md) | 见文件 | 按需：筛查不可信文本、对照证据核实、语义选优/分类、完成门禁 | 全量读；**需宿主配置 jev MCP + TypeSafe API key**，未配置时不可用 |
 | [`principles`](skills/principles/SKILL.md) | ~100 | dev/loop/go-gate/refactor/writing 在相应阶段引用 | 按需读（参考型，非单独触发）；由 pstack 的 24 条 principle-* 合并而来，另新增 2 条 |
 | [`parallel-dispatch`](skills/parallel-dispatch/SKILL.md) | 见文件 | arena / swarm / fleet / interrogate 派发子代理时引用：并发上限、超时、失败隔离、结果格式、宿主差异 | 按需读（参考型，非单独触发）；改并发或超时规则只改这一份 |
-| [`route`](skills/route/SKILL.md) | 见文件 + scripts/ | 唯一元路由：按任务选现有技能或剧本并编排；无匹配时走 Bespoke workflow 兜底剧本；含 agent 风格与触发规范 | 全量读；原名 poteto-mode，已并入 figure-it-out 作为兜底分支；自带 TypeScript 工程（scripts/）与 25 个 playbook |
 | [`writing`](skills/writing/SKILL.md) | 见文件 | 写 / 审文档、PR 描述、提交信息；润色去 AI 味；前端 UI 的 `npx impeccable` 负面清单 | 全量读；由 pstack 的 technical-writing + unslop + impeccable 合并而来；正向设计判断已拆到 design-review |
 | [`design-review`](skills/design-review/SKILL.md) | 见文件 | 只判断不改代码：设计方向与配色取舍、复刻保真档位、界面验收六类发现与验证边界 | 全量读；由 writing §4 拆出，源自 Duoasa-skill 与 DSH-to-Figma |
 | [`explain`](skills/explain/SKILL.md) | ~200 | 讲解 / 走查代码（how）、追溯设计动机（why）、大白话传授（teach）、复述目标 | 全量读；由 pstack 的 bro + in-your-own-words + how + why + teach 合并而来 |

@@ -28,7 +28,7 @@ RETIRED="$REPO/retired.txt"
 # 这是「安装总数」，含参考型技能（principles / parallel-dispatch，user-invocable:
 # false，不占触发预算但必须安装，否则按名引用断链）。可触发数由
 # check-consistency.sh 单独报告。
-EXPECTED_SKILLS=24
+EXPECTED_SKILLS=25
 MODE="link"
 ACTION="install"
 PRUNE=0
